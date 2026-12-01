@@ -17,7 +17,8 @@ fictional. Nothing here is for sale.
 
 **Claude** (web or desktop): Settings → Connectors → Add custom connector, paste the MCP server URL,
 then sign in on the page that opens. **ChatGPT**: turn on developer mode and create a connector with the
-same URL. **MCP Inspector**: `npx @modelcontextprotocol/inspector`, Streamable HTTP, paste the URL.
+same URL. **MCP Inspector**: `npx @modelcontextprotocol/inspector`, add the URL as a Streamable HTTP
+server; its Apps tab renders the widgets.
 
 Sign-in asks for a role and a display name, no password. Every sign-in gets its own private sandbox
 account, seeded for the role: an interior designer with two client projects, a gallery salesperson who
@@ -31,6 +32,30 @@ Things to ask:
 - Compare the first three and save the best one to the Hale residence, dining room.
 - Swap the coffee table in the Hale living room for something in travertine under $1,500.
 - What does the Hale residence come to in GBP, and what is left of the budget?
+
+## What it looks like
+
+Screenshots from the MCP Inspector (2.17) connected to the live server after the OAuth sign-in.
+
+The walnut sideboard request, answered by `search_pieces` and rendered as the shortlist widget:
+
+![Search results as a carousel of cards](docs/screenshots/search-carousel.jpg)
+
+Two pieces ticked and compared inside the widget, one saved to a project:
+
+![Comparison table inside the widget](docs/screenshots/compare.jpg)
+
+A room brief turned into options per slot by `shortlist_for_brief`:
+
+![Shortlist for a living room brief](docs/screenshots/brief-shortlist.jpg)
+
+The project board on `get_project`, with rooms, subtotals and the budget:
+
+![Project board with two rooms](docs/screenshots/project-board.jpg)
+
+The sign-in page:
+
+![Consent page with three roles](docs/screenshots/sign-in.jpg)
 
 ## How it is put together
 
@@ -74,8 +99,8 @@ Decisions behind them:
 - **One call for one intent.** "A walnut sideboard under 180 cm for under $4,000" is a single
   `search_pieces` call with nested size limits and a unit, not a chain of small lookups.
 - **Near misses.** When fewer than three pieces match, the answer says what relaxing one limit would
-  add ("width up to 190 cm: +4", "budget up to $4,600: +3", "also oak or teak: +11"), each with an
-  example. The assistant can offer the trade-off in the same turn.
+  add ("width up to 180 cm (+20): +3", "budget up to $4,050 (+15%): +2", "also oak or teak: +1"), each
+  with an example. The assistant can offer the trade-off in the same turn.
 - **Answers sized for a context window.** Eight compact cards by default, twenty at most, a total and a
   cursor. Long descriptions only in `get_piece_details`. Every tool returns a short readable text and
   structured content that matches its output schema.
@@ -108,6 +133,15 @@ Two MCP Apps views render in hosts that support them:
   controls.
 
 Hosts without MCP Apps get the same information as text and structured content.
+
+Both widgets call tools through the host: saving, comparing and changing quantities go through
+`save_to_project`, `compare_pieces` and `edit_project`, so the assistant and the widget see the same
+state.
+
+## Limits on the public demo
+
+Sign-in and client registration are rate limited per address and in total, and the demo creates at most
+400 sandbox accounts a day. A sandbox that is not used for 30 days is deleted.
 
 ## Run it locally
 
