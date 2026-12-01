@@ -212,6 +212,12 @@ export type UpdateItemBody = { piece_id?: string; room?: string; quantity?: numb
 /** POST /v1/projects/{id}/items → the item plus whether it was created or merged into an existing one */
 export type AddItemResponse = { item: ProjectItem; outcome: "added" | "updated"; project: ProjectSummary };
 
+/** PATCH /v1/projects/{id}/items/{item_id} → the changed item and the project's new totals */
+export type UpdateItemResponse = { item: ProjectItem; project: ProjectSummary };
+
+/** DELETE /v1/projects/{id}/items/{item_id} → the id that was removed and the project's new totals */
+export type DeleteItemResponse = { removed_item_id: string; project: ProjectSummary };
+
 // ── Errors (application/problem+json) ─────────────────────────────────────────
 
 export const PROBLEM_CODES = [
