@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "furniture-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  // global_fetch_strictly_public: client ID metadata documents (CIMD) are fetched from the
+  // client's URL, and this flag keeps those fetches off private addresses.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": { "enabled": true },
+  "kv_namespaces": [
+    // Placeholder: replace with the id printed by `wrangler kv namespace create OAUTH_KV` at deploy.
+    { "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }
+  ],
+  "services": [{ "binding": "CATALOG", "service": "furniture-catalog-api" }],
+  "vars": {
+    "PUBLIC_URL": "http://localhost:8788",
+    "MCP_RESOURCE": "http://localhost:8788/mcp",
+    "CATALOG_PUBLIC_URL": "http://localhost:8787",
+    "REPO_URL": "https://github.com/your-org/furniture-sourcing-mcp"
+  },
+  // The built widgets are imported as text modules.
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  "dev": { "port": 8788 }
+}

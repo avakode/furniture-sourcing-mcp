@@ -1,0 +1,2 @@
+# Shared secret sent to the catalog API as X-Internal-Key. Must match the catalog API's INTERNAL_KEY.
+INTERNAL_KEY=dev-internal-key-change-me
