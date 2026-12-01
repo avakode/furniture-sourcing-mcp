@@ -1,0 +1,17 @@
+{
+  "name": "furniture-sourcing-mcp",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Demo: a remote MCP server for furniture sourcing on a mock catalog (two Cloudflare Workers)",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "setup": "npm --prefix services/catalog-api install && npm --prefix services/mcp-server install",
+    "generate": "npm --prefix services/catalog-api run generate",
+    "typecheck": "npm --prefix services/catalog-api run typecheck && npm --prefix services/mcp-server run typecheck",
+    "test": "npm --prefix services/catalog-api test && npm --prefix services/mcp-server test",
+    "dev:catalog": "npm --prefix services/catalog-api run dev",
+    "dev:mcp": "npm --prefix services/mcp-server run dev"
+  },
+  "engines": { "node": ">=22" }
+}
