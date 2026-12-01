@@ -12,18 +12,21 @@ type Project = { id: string; name: string };
 injectStyles(`
 body { margin: 0; padding: 12px 0 8px; }
 .group { margin-bottom: 18px; }
-.group h2 { font-size: 15px; margin: 0 16px 8px; font-family: var(--font); font-weight: 600; text-transform: capitalize; }
-.group h2 small { font-weight: 400; text-transform: none; margin-left: 6px; }
+.group h2 { font-size: 15px; margin: 0 16px 8px; font-family: var(--font); font-weight: 600; }
+.group h2 small { font-weight: 400; margin-left: 6px; }
 .row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 260px); gap: 12px; overflow-x: auto;
   scroll-snap-type: x mandatory; padding: 2px 16px 8px; scrollbar-width: thin; }
-.card { scroll-snap-align: start; border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.card { position: relative; scroll-snap-align: start; border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 6px; }
 .card h3 { font-size: 15px; margin: 2px 0 0; line-height: 1.3; }
 .card .meta { font-size: 13px; }
 .card .price { font-weight: 600; }
 .actions { display: flex; gap: 8px; align-items: center; margin-top: auto; padding-top: 4px; flex-wrap: wrap; }
 .actions label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
 .actions input { accent-color: var(--accent); width: 16px; height: 16px; }
-.save { display: grid; gap: 6px; padding: 8px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.save { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 1; display: grid; gap: 6px; padding: 8px; border-radius: var(--radius-sm);
+  background: var(--color-background-primary, var(--surface)); border: 1px solid var(--color-border-primary, var(--line)); box-shadow: 0 6px 18px rgb(0 0 0 / 0.14); }
+.save .buttons { display: flex; gap: 8px; }
+.save .status:empty { display: none; }
 .save select, .save input { min-height: 32px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); padding: 0 8px; width: 100%; }
 .bar { position: sticky; bottom: 0; display: flex; gap: 10px; align-items: center; justify-content: space-between;
   padding: 8px 16px; background: var(--color-background-primary, var(--bg)); border-top: 1px solid var(--line); }
@@ -40,12 +43,16 @@ document.body.append(root);
 let app: App;
 let projects: Project[] | null = null;
 const selected = new Set<string>();
+/** Piece id → project name, for pieces saved from this widget. */
+const saved = new Map<string, string>();
+
+const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function groupsFrom(data: Record<string, any>): Group[] {
   if (Array.isArray(data.slots)) {
-    return data.slots.map((s: any) => ({ label: `${s.need.category.replace(/_/g, " ")}${s.need.quantity > 1 ? ` ×${s.need.quantity}` : ""}`, note: s.budget_share_usd ? `share ${money(s.budget_share_usd)}` : undefined, cards: s.options }));
+    return data.slots.map((s: any) => ({ label: `${sentenceCase(s.need.category.replace(/_/g, " "))}${s.need.quantity > 1 ? ` ×${s.need.quantity}` : ""}`, note: s.budget_share_usd ? `share ${money(s.budget_share_usd)}` : undefined, cards: s.options }));
   }
-  if (Array.isArray(data.results)) return [{ label: `${data.results.length} of ${data.total}`, cards: data.results }];
+  if (Array.isArray(data.results)) return [{ label: `${data.results.length} of ${data.total} ${data.total === 1 ? "match" : "matches"}`, cards: data.results }];
   return [];
 }
 
@@ -56,9 +63,13 @@ async function loadProjects(): Promise<Project[]> {
   return projects;
 }
 
-function savePanel(card: Card, holder: HTMLElement) {
+/** The panel floats over the bottom of its card: opening it never changes the height of the row. */
+function savePanel(card: Card, holder: HTMLElement, opener: HTMLButtonElement) {
   const status = h("div", { class: "status", role: "status" }, "Loading projects…");
-  const panel = h("div", { class: "save" }, status);
+  const panel = h("div", { class: "save", role: "group", "aria-label": `Save ${card.title} to a project` }, status);
+  const close = () => { holder.replaceChildren(); opener.focus(); };
+  const closeButton = (label: string) => h("button", { class: "btn", type: "button", onclick: close }, label);
+  panel.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
   holder.replaceChildren(panel);
   loadProjects().then((list) => {
     const select = h("select", { "aria-label": "Project" },
@@ -78,17 +89,36 @@ function savePanel(card: Card, holder: HTMLElement) {
       try {
         const res = await callTool(app, "save_to_project", { project: name, create_if_missing: select.value === "__new", items: [{ piece_id: card.id, ...(room.value.trim() ? { room: room.value.trim() } : {}) }] });
         const s = res.structuredContent as any;
-        status.textContent = s.skipped.length ? `Not saved: ${s.skipped[0].reason}` : `Saved to ${s.project.name}.`;
         if (select.value === "__new") projects = null;
+        if (s.skipped.length) {
+          status.className = "status error"; status.textContent = `Not saved: ${s.skipped[0].reason}`;
+          return;
+        }
+        status.textContent = `Saved to ${s.project.name}.`;
+        saved.set(card.id, s.project.name);
+        markSaved(opener, card);
+        const done = closeButton("Close");
+        panel.replaceChildren(status, done);
+        done.focus();
         await tellModel(app, `The user saved ${card.title} (${card.id}) to project "${s.project.name}" from the shortlist widget.`);
       } catch (e) {
         status.className = "status error"; status.textContent = (e as Error).message;
       } finally { go.disabled = false; }
     });
     status.textContent = "";
-    panel.replaceChildren(select, newName, room, go, status);
+    panel.replaceChildren(select, newName, room, h("div", { class: "buttons" }, go, closeButton("Cancel")), status);
     select.focus();
-  }).catch((e: Error) => { status.className = "status error"; status.textContent = e.message; });
+  }).catch((e: Error) => {
+    status.className = "status error"; status.textContent = e.message;
+    panel.append(closeButton("Close"));
+  });
+}
+
+function markSaved(button: HTMLButtonElement, card: Card) {
+  const project = saved.get(card.id);
+  if (!project) return;
+  button.textContent = "Saved ✓";
+  button.setAttribute("aria-label", `Saved to ${project}. Save ${card.title} to another project`);
 }
 
 function cardView(card: Card): HTMLElement {
@@ -99,15 +129,16 @@ function cardView(card: Card): HTMLElement {
     if (check.checked) { if (selected.size >= 4) { check.checked = false; return; } selected.add(card.id); } else selected.delete(card.id);
     renderBar();
   });
+  const saveButton = h("button", { class: "btn", type: "button" }, "Save to project");
+  markSaved(saveButton, card);
+  saveButton.addEventListener("click", () => savePanel(card, saveHolder, saveButton));
   return h("article", { class: "card surface" },
     pieceImage(card.image_url, card.width_cm, card.height_cm, card.title),
     h("h3", {}, card.title),
     h("div", { class: "meta muted" }, `${card.maker} · ${card.period}`),
     h("div", { class: "meta" }, card.dimensions),
     h("div", { class: "meta" }, h("span", { class: "price" }, card.price_label), " ", h("span", { class: `badge ${card.availability}` }, card.availability_label)),
-    h("div", { class: "actions" },
-      h("button", { class: "btn", type: "button", onclick: () => savePanel(card, saveHolder) }, "Save to project"),
-      h("label", {}, check, "Compare")),
+    h("div", { class: "actions" }, saveButton, h("label", {}, check, "Compare")),
     saveHolder,
   );
 }

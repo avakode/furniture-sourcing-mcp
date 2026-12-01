@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { CatalogError } from "../catalog-client";
 import { LIMITS, type Project, type ProjectItem, type ProjectSummary } from "../contract";
-import { availabilityLabel, count, formatDimensions, formatMoney, imageUrl, priceLabel, toUsd, userMoney, type Rates } from "./format";
+import { availabilityLabel, count, displayNote, formatDimensions, formatMoney, imageUrl, priceLabel, toUsd, userMoney, type Rates } from "./format";
 import { budgetSchema, currencySchema, pieceIdSchema, readBudget } from "./schemas";
 import { defineTool, ToolError, type ToolContext } from "./types";
 import { levenshtein } from "./vocab";
@@ -194,7 +194,8 @@ export const getProject = defineTool({
     const [project, meta] = await Promise.all([ctx.catalog.getProject(resolved.summary.id), ctx.catalog.meta()]);
     const detail = projectDetail(project, ctx);
     if (resolved.note) detail.note = resolved.note;
-    return { text: [resolved.note, projectText(detail, ctx, meta.currency_rates)].filter(Boolean).join("\n"), structured: detail };
+    const note = displayNote("a project board (rooms as columns, items with price and quantity, subtotals, budget bar)", "give the total against the budget, what remains and any warnings.");
+    return { text: [resolved.note, projectText(detail, ctx, meta.currency_rates), note].filter(Boolean).join("\n"), structured: detail };
   },
 });
 

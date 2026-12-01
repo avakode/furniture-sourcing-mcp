@@ -4,6 +4,8 @@ import { TOKENS_CSS } from "../src/ui/styles";
 
 /** Host variables win when the host provides them; our tokens are the fallback. */
 const BRIDGE_CSS = `
+/* Rules below set display on elements that are toggled with the hidden attribute; keep hidden winning. */
+[hidden] { display: none !important; }
 body { background: var(--color-background-primary, var(--bg)); color: var(--color-text-primary, var(--ink));
   font-family: var(--font-sans, var(--font)); font-size: 14px; }
 .muted { color: var(--color-text-secondary, var(--muted)); }

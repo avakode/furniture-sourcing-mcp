@@ -54,7 +54,7 @@ export const getPieceDetails = defineTool({
   title: "Piece details",
   description: [
     "Full specs for 1–5 pieces you already have ids for: every field, full description, all image URLs (vector drawings, usable at any size, good for mood boards), a scale drawing, condition, shipping countries, lead time, seller, and 3 similar pieces.",
-    "Use it before recommending or quoting a piece, or when the user asks about a detail that search cards leave out. To weigh pieces against each other, use compare_pieces.",
+    "Use it when the user asks about one piece in depth or about a detail that search cards leave out (condition, shipping, full description, more images), or before quoting a piece to a client. Search cards already carry size, price, availability and location, so it is not needed to present or recommend search results. To weigh pieces against each other, use compare_pieces.",
     'Example: { "piece_ids": ["pc_7k2m9q4x"] }',
   ].join("\n"),
   inputSchema: z.object({ piece_ids: z.array(pieceIdSchema).min(1).max(5).describe("1 to 5 piece ids") }),

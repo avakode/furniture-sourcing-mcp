@@ -489,3 +489,30 @@ describe("manual-testing ergonomics", () => {
     expect(one.text).not.toMatch(/\b1 (items|rooms|matches|projects)\b/);
   });
 });
+
+describe("display notes for hosts that render the widgets", () => {
+  // Found by testing in Claude: without the note it repeated every card as a table under the carousel
+  // and fetched details for five pieces before answering.
+  it("search and shortlist results say the cards may already be on screen", async () => {
+    const { ctx } = makeCtx();
+    const search = await run(searchPieces, { category: ["sideboard"], materials: ["walnut"] }, ctx);
+    expect(search.text.split("\n").at(-1)).toMatch(/^Display: hosts with MCP Apps show this result to the user as a card carousel .*do not repeat it as a list or table/);
+    const brief = await run(shortlistForBrief, { room: "living_room", style: "warm mid-century", budget: { total: 20000 } }, ctx);
+    expect(brief.text.split("\n").at(-1)).toMatch(/^Display: .*card carousels, one per slot/);
+  });
+  it("an empty search has no display note: there is no carousel to point at", async () => {
+    const { ctx } = makeCtx();
+    const res = await run(searchPieces, { category: ["mirror"], materials: ["marble"] }, ctx);
+    expect(res.text).not.toContain("Display:");
+  });
+  it("get_project points at the board", async () => {
+    const { ctx } = makeCtx();
+    const res = await run(getProject, { project: "Hale residence" }, ctx);
+    expect(res.text.split("\n").at(-1)).toMatch(/^Display: .*a project board .*give the total against the budget/);
+  });
+  it("search tells the model that cards are enough to present results, and details are for one piece in depth", () => {
+    expect(searchPieces.description).toContain("without a get_piece_details call");
+    expect(getPieceDetails.description).toContain("not needed to present or recommend search results");
+    expect(getPieceDetails.description).not.toContain("before recommending");
+  });
+});

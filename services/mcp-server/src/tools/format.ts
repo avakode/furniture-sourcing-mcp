@@ -133,6 +133,14 @@ export function toCard(piece: Piece | PieceCompact, ctx: Pick<ToolContext, "conf
 }
 
 /** Three short lines per piece. Image links stay in structured content; in a 50-card list they would cost more than they say. */
+/**
+ * Appended to the text of tools that have a widget. The server is stateless and cannot see whether the host
+ * renders MCP Apps, so the note is conditional. Without it Claude repeated every card as a table under the carousel.
+ */
+export function displayNote(view: string, instead: string): string {
+  return `Display: hosts with MCP Apps show this result to the user as ${view}. If it is shown, do not repeat it as a list or table; ${instead}`;
+}
+
 export function cardText(card: PieceCard, index?: number): string {
   const head = `${index !== undefined ? `${index}. ` : ""}${card.title}, ${card.maker} (${card.period}${card.year ? `, c. ${card.year}` : ""})`;
   const mine = card.from_your_inventory ? " · your listing" : "";

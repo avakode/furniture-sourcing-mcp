@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { CATEGORIES, MATERIALS, type Category, type Material, type Piece } from "../contract";
-import { cardText, count, formatMoney, fromCm, pieceCardSchema, toCard, toCm, toUsd, userMoney, type Rates } from "./format";
+import { cardText, count, displayNote, formatMoney, fromCm, pieceCardSchema, toCard, toCm, toUsd, userMoney, type Rates } from "./format";
 import { budgetSchema, currencySchema, locationSchema, readBudget, unitSchema } from "./schemas";
 import { toQuery, type Constraints } from "./search";
 import { defineTool, ToolError, type ToolContext } from "./types";
@@ -361,6 +361,7 @@ export const shortlistForBrief = defineTool({
     for (const u of output.unmet) lines.push(`Unmet ${u.category}: ${u.reason}${u.nearest ? ` Nearest: ${u.nearest.title} (${u.nearest.id}, ${u.nearest.price_label}).` : ""}`);
     lines.push(`Assumptions: ${assumptions.join(" ")}`);
     lines.push("Next: save_to_project with the picks the client likes, or compare_pieces for a slot.");
+    if (output.slots.some((s) => s.options.length)) lines.push(displayNote("card carousels, one per slot (image, maker, size, price, availability, Save to project, Compare)", "walk through the plan, the running total against the budget, the assumptions and any unmet slot."));
     return { text: lines.join("\n"), structured: output };
   },
 });

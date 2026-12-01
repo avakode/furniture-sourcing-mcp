@@ -1,7 +1,7 @@
 import * as z from "zod";
 import type { PieceQuery } from "../catalog-client";
 import { CATEGORIES, MATERIALS, PERIODS, SORTS, type Category, type Currency, type Material, type Period, type Piece, type StockStatus } from "../contract";
-import { cardText, count, formatMoney, fromCm, pieceCardSchema, toCard, toCm, toUsd, fromUsd, type Rates } from "./format";
+import { cardText, count, displayNote, formatMoney, fromCm, pieceCardSchema, toCard, toCm, toUsd, fromUsd, type Rates } from "./format";
 import { currencySchema, locationSchema, rangeSchema, unitSchema } from "./schemas";
 import { defineTool, ToolError, type ToolContext } from "./types";
 import { collectList, NEIGHBOUR_CATEGORIES, normalizeCategory, normalizeMaterial, normalizePeriod, siblingMaterials, throwUnknown, type UnknownValues } from "./vocab";
@@ -270,7 +270,7 @@ export const searchPieces = defineTool({
   description: [
     "Search the furniture catalog for one kind of piece with exact constraints: category, materials, size range per axis, price, period, maker, seller location, availability.",
     "Use it when the user wants a specific piece (\"a walnut sideboard under 180 cm wide for under $4,000\"). For furnishing a whole room from a brief, use shortlist_for_brief instead; for full specs of pieces you already have ids for, use get_piece_details.",
-    `Returns ${DEFAULT_LIMIT} compact cards by default (max ${MAX_LIMIT}) with total and next_cursor. When fewer than 3 pieces match, near_misses lists what one relaxed constraint would add (e.g. "width up to 200 cm (+20)", "budget up to $4,600 (+15%)", "also oak or teak"), so you can offer alternatives without another search.`,
+    `Returns ${DEFAULT_LIMIT} compact cards by default (max ${MAX_LIMIT}) with total and next_cursor. When fewer than 3 pieces match, near_misses lists what one relaxed constraint would add (e.g. "width up to 200 cm (+20)", "budget up to $4,600 (+15%)", "also oak or teak"), so you can offer alternatives without another search. Cards already carry size in cm and inches, price, availability, lead time and location: present results straight from them, without a get_piece_details call.`,
     'Example: { "category": ["sideboard"], "materials": ["walnut"], "dimensions": { "width": { "max": 180 } }, "price": { "max": 4000 } }',
   ].join("\n"),
   inputSchema,
@@ -328,6 +328,7 @@ export const searchPieces = defineTool({
       for (const m of output.near_misses) lines.push(`- ${m.relax}: +${m.adds}, e.g. ${m.example.title} (${m.example.id})`);
     }
     if (output.no_results_reason) lines.push(output.no_results_reason);
+    if (results.length) lines.push(displayNote("a card carousel (image, maker, size, price, availability, Save to project, Compare)", "say in two or three sentences which pieces stand out and why, and offer the near misses if there are any."));
     return { text: lines.join("\n"), structured: output };
   },
 });

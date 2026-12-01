@@ -15,9 +15,8 @@ fictional. Nothing here is for sale.
 
 ## Try it
 
-**Claude** (web or desktop): Settings → Connectors → Add custom connector, paste the MCP server URL,
-then sign in on the page that opens. **ChatGPT**: turn on developer mode and create a connector with the
-same URL. **MCP Inspector**: `npx @modelcontextprotocol/inspector`, add the URL as a Streamable HTTP
+**Claude** (web or desktop): Plugins → Connectors → Add custom connector (Settings → Connectors opens the
+same page), paste the MCP server URL, then sign in on the page that opens. **ChatGPT**: turn on developer mode and create a connector with the same URL. **MCP Inspector**: `npx @modelcontextprotocol/inspector`, add the URL as a Streamable HTTP
 server; its Apps tab renders the widgets.
 
 Sign-in asks for a role and a display name, no password. Every sign-in gets its own private sandbox
@@ -34,6 +33,19 @@ Things to ask:
 - What does the Hale residence come to in GBP, and what is left of the budget?
 
 ## What it looks like
+
+### In Claude
+
+The live server added as a custom connector on claude.ai. The walnut sideboard request: Claude makes one
+`search_pieces` call, the carousel opens next to the chat, and two pieces are compared inside the widget:
+
+![Claude chat with the search carousel and a comparison](docs/screenshots/claude-search-compare.jpg)
+
+"Show me the Hale residence project": the project board, and Claude's reading of it:
+
+![Claude chat with the project board](docs/screenshots/claude-project-board.jpg)
+
+### In the MCP Inspector
 
 Screenshots from the MCP Inspector (2.17) connected to the live server after the OAuth sign-in.
 
@@ -56,6 +68,32 @@ The project board on `get_project`, with rooms, subtotals and the budget:
 The sign-in page:
 
 ![Consent page with three roles](docs/screenshots/sign-in.jpg)
+
+## What testing in Claude changed
+
+The first run inside Claude (1 December 2026) worked end to end: Claude registered through its client ID
+metadata document, the consent page named it, both widgets rendered in the chat and in the side panel, and
+Compare, Save to project and the board's quantity controls reached the server through the host. Claude
+answered the sideboard request with a single `search_pieces` call: category, material, a width limit with
+its unit and a price limit with its currency.
+
+It also showed four things to fix, all fixed the same day:
+
+- **Claude repeated the widget.** Under the carousel it wrote all eight cards again as a table, and under
+  the project board every item again. The server is stateless and cannot see whether the host renders MCP
+  Apps, so results of tools that have a widget now end with a conditional note: if the cards are on screen,
+  do not list them again, say what stands out. After the change Claude named three pieces worth a look and
+  the caveats on the rest; on the board it gave the budget and pointed out that two sideboards were saved
+  for the same room.
+- **An extra call before answering.** The description of `get_piece_details` said to use it "before
+  recommending or quoting a piece", and Claude did, for five pieces. The descriptions now say what search
+  cards already carry and what details add. Claude still looks up its strongest candidates, but now says
+  why (condition and shipping) and uses both in the answer.
+- **Layout shift in the carousel.** Opening "Save to project" on one card made the row taller and pushed
+  the buttons of every other card down. The panel now floats over the bottom of its own card.
+- **Small things.** A heading that read "8 Of 8", and a compare bar that was visible with nothing ticked.
+
+Not checked yet: ChatGPT.
 
 ## How it is put together
 

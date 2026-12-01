@@ -45,7 +45,7 @@ export function landingPage(env: Env): Response {
 
 <h2>Connect</h2>
 <div class="steps">
-<div class="step"><h3>Claude</h3><p>Settings → Connectors → Add custom connector. Paste the URL, then sign in on the page that opens.</p></div>
+<div class="step"><h3>Claude</h3><p>Plugins → Connectors → Add custom connector (Settings → Connectors opens the same page). Paste the URL, then sign in on the page that opens.</p></div>
 <div class="step"><h3>ChatGPT</h3><p>Turn on developer mode, then create a connector with the URL and OAuth sign-in.</p></div>
 <div class="step"><h3>MCP Inspector</h3><p>Run <code>npx @modelcontextprotocol/inspector</code>, choose Streamable HTTP, paste the URL, and connect with OAuth.</p></div>
 </div>
