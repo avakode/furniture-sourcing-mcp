@@ -4,7 +4,7 @@ export const KEY = { "X-Internal-Key": "test-internal-key" };
 const BASE = "https://catalog.test";
 
 export function call(path: string, init: RequestInit & { headers?: Record<string, string> } = {}) {
-  return exports.default.fetch(new Request(BASE + path, init));
+  return (exports as unknown as { default: Fetcher }).default.fetch(new Request(BASE + path, init));
 }
 export async function getJson<T = any>(path: string, headers: Record<string, string> = {}): Promise<{ status: number; body: T; res: Response }> {
   const res = await call(path, { headers });
