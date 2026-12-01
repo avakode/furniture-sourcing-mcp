@@ -1,6 +1,7 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import type { RateLimitBindings } from "./auth/ratelimit";
 
-export type Env = {
+export type Env = RateLimitBindings & {
   OAUTH_KV: KVNamespace;
   /** Service binding to the catalog API Worker */
   CATALOG: Fetcher;

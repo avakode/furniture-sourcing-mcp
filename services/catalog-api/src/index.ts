@@ -10,8 +10,9 @@ import { docsPage, htmlResponse, notFoundPage, pieceListing, sellerPage } from "
 import { ApiProblem, notFound, unauthorized, validationFailed } from "./problem";
 import { createUserSchema, parseBody } from "./schemas";
 import { parseSearch, search } from "./search";
+import { DAILY_SIGNUP_CAP, SIGNUP_COUNTER_NAME, SignupCounter } from "./signups";
 
-export { UserAccount };
+export { SignupCounter, UserAccount };
 
 type Vars = { base: string };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -111,11 +112,22 @@ app.post("/v1/users", async (c) => {
   const body = parseBody(createUserSchema, await c.req.json().catch(() => null));
   const key = c.req.header(HEADERS.idempotencyKey);
   const id = key ? await derivedId(key) : randomId();
+  const counter = c.env.SIGNUPS.get(c.env.SIGNUPS.idFromName(SIGNUP_COUNTER_NAME));
+  if (!(await counter.reserve()).allowed) {
+    throw new ApiProblem(429, "limit_exceeded", `New sandbox accounts are capped at ${DAILY_SIGNUP_CAP} per UTC day.`,
+      "The demo reached today's limit of new sandbox accounts. Existing connections keep working; new ones open again after midnight UTC.",
+      undefined, { "retry-after": String(secondsToUtcMidnight()) });
+  }
   const stub = c.env.ACCOUNTS.get(c.env.ACCOUNTS.idFromName(id));
   return stub.fetch("https://account.internal/_create", {
     method: "POST", body: JSON.stringify(body), headers: { [HEADERS.userId]: id, "content-type": "application/json", "x-base-url": c.get("base") },
   });
 });
+
+function secondsToUtcMidnight(now = Date.now()) {
+  const d = new Date(now);
+  return Math.max(1, Math.ceil((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - now) / 1000));
+}
 
 async function forward(c: { req: { raw: Request }; env: Env; get(k: "base"): string }) {
   await requireKey(c.req.raw, c.env);

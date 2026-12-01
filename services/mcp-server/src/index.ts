@@ -1,6 +1,7 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import { handleAuthorize } from "./auth/authorize";
+import { allow, tooManyJson } from "./auth/ratelimit";
 import { HttpCatalogClient } from "./catalog-client";
 import type { Env, GrantProps } from "./env";
 import { createMcpServer } from "./mcp/server";
@@ -68,7 +69,11 @@ function getProvider(env: Env): OAuthProvider<Env> {
 }
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    // Registration is served by the provider itself, so its limit has to sit in front of it.
+    if (new URL(request.url).pathname === "/oauth/register" && request.method === "POST" && !(await allow("register", request, env))) {
+      return tooManyJson();
+    }
     return getProvider(env).fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;

@@ -6,11 +6,12 @@
  * one-time handle to this browser with a cookie, so a forged or replayed POST fails.
  */
 import { AuthorizationError, type AuthRequest, type ConsentDescription } from "@cloudflare/workers-oauth-provider";
-import { HttpCatalogClient } from "../catalog-client";
+import { CatalogError, HttpCatalogClient } from "../catalog-client";
 import type { User } from "../contract";
 import { escapeHtml, nonce, type Env, type GrantProps } from "../env";
 import { ALL_SCOPES, SCOPES, type Scope } from "../tools/types";
 import { TOKENS_CSS } from "../ui/styles";
+import { allow, RETRY_AFTER_SECONDS } from "./ratelimit";
 
 export const NAME_MAX = 60;
 
@@ -112,13 +113,17 @@ ${offered.map((s) => `<label class="scope"><input type="checkbox" name="scope" v
 </div>`;
 }
 
-function errorPage(message: string, status = 400): Response {
+function errorPage(message: string, status = 400, note = "Start the connection again from your AI app."): Response {
   const n = nonce();
-  return new Response(page("Sign-in problem", `<div class="card"><h1>Sign-in could not continue</h1><p>${escapeHtml(message)}</p><p class="note">Start the connection again from your AI app.</p></div>`, n), {
+  const headers = securityHeaders(n, null);
+  if (status === 429) headers.set("retry-after", String(RETRY_AFTER_SECONDS));
+  return new Response(page("Sign-in problem", `<div class="card"><h1>Sign-in could not continue</h1><p>${escapeHtml(message)}</p><p class="note">${escapeHtml(note)}</p></div>`, n), {
     status,
-    headers: securityHeaders(n, null),
+    headers,
   });
 }
+
+const tooMany = () => errorPage("Too many sign-in attempts from here.", 429, "Wait a minute, then start the connection again from your AI app.");
 
 function authErrorResponse(error: unknown): Response {
   if (error instanceof AuthorizationError) {
@@ -131,6 +136,7 @@ function authErrorResponse(error: unknown): Response {
 
 export async function handleAuthorize(request: Request, env: Env): Promise<Response> {
   if (request.method === "GET") {
+    if (!(await allow("authorize", request, env))) return tooMany();
     let authReq: AuthRequest;
     try {
       authReq = await env.OAUTH_PROVIDER.parseAuthRequest(request);
@@ -164,13 +170,22 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
     if (!(role in ROLES) || !name) {
       return errorPage(!name ? "Enter a display name." : "Pick one of the three roles.");
     }
+    // Checked before the handle is consumed, so the same page can be approved again after the wait.
+    if (!(await allow("approve", request, env))) return tooMany();
     const approved = await env.OAUTH_PROVIDER.approveConsent(request, handle, { scope: [...chosen] });
 
     const catalog = new HttpCatalogClient({ fetcher: env.CATALOG, internalKey: env.INTERNAL_KEY });
     let user: User;
     try {
       user = await catalog.createUser({ template: role as Role, name });
-    } catch {
+    } catch (error) {
+      if (error instanceof CatalogError && error.code === "limit_exceeded") {
+        return errorPage(
+          "The demo reached today's limit of new sandbox accounts. Existing connections keep working.",
+          503,
+          "New sandboxes open again after midnight UTC. Start the connection again from your AI app then.",
+        );
+      }
       return errorPage("The sandbox account could not be created. The catalog service may be down.", 502);
     }
     const props: GrantProps = {

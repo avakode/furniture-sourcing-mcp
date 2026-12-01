@@ -6,9 +6,12 @@
   "dev": { "port": 8787 },
   "observability": { "enabled": true },
   "durable_objects": {
-    "bindings": [{ "name": "ACCOUNTS", "class_name": "UserAccount" }]
+    "bindings": [
+      { "name": "ACCOUNTS", "class_name": "UserAccount" },
+      { "name": "SIGNUPS", "class_name": "SignupCounter" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserAccount"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserAccount", "SignupCounter"] }],
   // INTERNAL_KEY is a secret: `wrangler secret put INTERNAL_KEY`, or .dev.vars locally.
   // PUBLIC_BASE_URL (optional) fixes the origin used in piece, image and listing URLs;
   // without it the origin of the incoming request is used.
