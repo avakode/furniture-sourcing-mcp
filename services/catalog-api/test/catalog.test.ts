@@ -115,6 +115,16 @@ describe("search filters", () => {
     expect(plural.body.items[0].id).toBe(r.body.items[0].id);
   });
 
+  it("refuses free text longer than 200 characters or 16 words", async () => {
+    const words = await search(`q=${encodeURIComponent(Array(17).fill("oak").join(" "))}`);
+    expect(words.status).toBe(422);
+    const problem = words.body as unknown as { errors: { path: string }[]; hint: string };
+    expect(problem.errors[0]).toMatchObject({ path: "q" });
+    expect(problem.hint).toContain("Shorten q");
+    expect((await search(`q=${"a".repeat(201)}`)).status).toBe(422);
+    expect((await search(`q=${encodeURIComponent(Array(16).fill("oak").join(" "))}`)).status).toBe(200);
+  });
+
   it("pages with an opaque cursor, no duplicates, and rejects a changed filter", async () => {
     const seen: string[] = [];
     let cursor: string | null = null;

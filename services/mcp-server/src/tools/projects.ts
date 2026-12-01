@@ -241,10 +241,9 @@ export const saveToProject = defineTool({
     } else if (input.create_if_missing) {
       const name = input.project.trim();
       const budgetUsd = input.budget ? toUsd(input.budget.total, input.budget.currency ?? ctx.user.currency, meta.currency_rates) : undefined;
-      const day = new Date().toISOString().slice(0, 10);
+      // No idempotency key: exact-name resolution above already turns a retry into a save to the same project.
       summary = await ctx.catalog.createProject(
         { name, ...(input.client ? { client: input.client } : {}), ...(budgetUsd ? { budget_usd: budgetUsd } : {}) },
-        `create-project:${ctx.user.id}:${fold(name)}:${day}`,
       );
       created = true;
     } else {

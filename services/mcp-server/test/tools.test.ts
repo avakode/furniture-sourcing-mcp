@@ -59,12 +59,13 @@ describe("search_pieces", () => {
     expect(misses.map((m) => m.relax)).toContain("also oak or teak");
     expect(misses.every((m) => m.adds > 0)).toBe(true);
     expect(res.text).toContain("W 172 × D 45 × H 78 cm (67.7 × 17.7 × 30.7 in)");
-    expect(res.text).toContain("https://catalog.example.test/images/pc_sb000001/front.svg");
+    expect(res.structured.results[0].image_url).toBe("https://catalog.example.test/images/pc_sb000001/front.svg");
+    expect(res.text).not.toContain("/images/");
   });
   it("orders relaxations by size of change", () => {
     const r = relaxations({ categories: ["sideboard"], materials: ["walnut"], dims: { width: { max: 180 } }, priceUsd: { max: 4000 }, availability: "available" }, "cm", "USD", RATES);
     expect(r.map((x) => x.label)).toEqual([
-      "width up to 200 cm (+20)", "budget up to $4,600 (+15%)", "also oak or teak", "also credenzas", "include pieces on hold or sold (availability: any)",
+      "width up to 200 cm (+20)", "budget up to $4,600 (+15%)", "also oak or teak", "also credenzas", "also pieces on hold",
     ]);
   });
   it("explains when nothing matches even relaxed", async () => {
@@ -317,6 +318,24 @@ describe("projects", () => {
     expect(res.text).toContain("Saving the rename failed: an unexpected error. Already applied: ");
     expect(res.text).toContain("quantity 1 → 2");
     expect(err).toHaveBeenCalledWith("edit_project", expect.any(TypeError));
+    err.mockRestore();
+  });
+  it("creates projects without an idempotency key, so a renamed project's old name can be reused", async () => {
+    const { ctx, catalog } = makeCtx();
+    const create = vi.spyOn(catalog, "createProject");
+    await run(saveToProject, { project: "Smith loft", create_if_missing: true, items: [{ piece_id: "pc_sb000001" }] }, ctx);
+    await run(editProject, { project: "Smith loft", operations: [{ op: "rename", name: "Smith house" }] }, ctx);
+    const again = await run(saveToProject, { project: "Smith loft", create_if_missing: true, items: [{ piece_id: "pc_sb000001" }] }, ctx);
+    expect(again.structured.created).toBe(true);
+    expect(create.mock.calls.every((c) => (c as unknown[])[1] === undefined)).toBe(true);
+  });
+  it("logs unexpected tool errors by tool name", async () => {
+    const { ctx, catalog } = makeCtx();
+    catalog.listProjects = async () => { throw new TypeError("broken"); };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await run(listProjects, {}, ctx);
+    expect(res.isError).toBe(true);
+    expect(err).toHaveBeenCalledWith("list_projects", expect.any(TypeError));
     err.mockRestore();
   });
   it("edit_project rejects a swap to a sold piece", async () => {

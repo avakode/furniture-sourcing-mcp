@@ -246,6 +246,8 @@ export const LIMITS = {
   projects_per_user: 50,
   items_per_project: 200,
   quantity_max: 99,
+  q_max_chars: 200,
+  q_max_words: 16,
 } as const;
 
 /** Headers used between the MCP server and the platform API */

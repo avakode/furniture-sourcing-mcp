@@ -7,6 +7,7 @@
  * dealers and listings are invented from word lists. The same seed always yields the same file.
  * The run fails if one of the demo guarantees (see assertGuarantees) is not met.
  */
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,14 +51,27 @@ const b36 = (n: number) => Array.from({ length: n }, () => "0123456789abcdefghij
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const label = (s: string) => s.replace(/_/g, " ");
 
-// Names that must never appear in the data (real designers, brands, galleries, marketplaces).
-const BANNED = [
-  "eames", "knoll", "wegner", "cassina", "1stdibs", "aalto", "jacobsen", "juhl", "saarinen", "bertoia", "nakashima",
-  "noguchi", "prouve", "perriand", "corbusier", "mies", "breuer", "panton", "ikea", "vitra", "hansen", "herman miller",
-  "thonet", "artek", "muuto", "hay", "gubi", "flos", "artemide", "poltrona", "b&b", "roche bobois", "ligne", "minotti",
-  "wayfair", "chairish", "etsy", "ebay", "pamono", "sotheby", "christie", "phillips", "ercol", "heals", "habitat",
-  "carl", "fritz", "arne", "finn", "hans", "poul", "borge", "kaare", "gio ponti", "castiglioni", "sottsass",
-];
+// Real designer, brand, gallery and marketplace names that must never appear in the data. Stored as
+// hashes so this public file does not list them: the first 16 hex characters of SHA-256 over the
+// term lowercased, accents stripped, words joined by one space. Every banned term is one or two words.
+const BANNED_HASHES = new Set([
+  "0e79172671f59f0f", "1032d666231f75e8", "1b655480bea5d70b", "1cd05afd1d317025", "226110be5a8fb04a", "2ad3ca48bc59956b",
+  "2c5846ee1be14033", "2ce2c277148ffa4b", "32b857b3e924ce1a", "33112b857f22b1c3", "3e44e6dc4fb1f401", "41fdd3314341c016",
+  "476cdcf18f3a65cb", "4d0becbf40a7dd5f", "4e30ea25cda1c18c", "50538f7f25c7d397", "612953514513306a", "6428a8fbbb0e1205",
+  "69bfe1e6e44821df", "6cde71f5abdf7a4d", "743598aceb5d73b9", "7782cd8cece46486", "85cf75a0ee7afcda", "8d53d63d6f438c29",
+  "8e2df731f7575ccd", "8e667ae4633ef07a", "908aa043e7c01be3", "911cc85038834134", "98d1e8ae6162bcca", "9ec8dcdf7048c115",
+  "a0c79d2925043ee6", "a430700b5e88b103", "a831f1ff1a6c6f0e", "b337951cb83ffa44", "b374af652b1c7458", "b6be139c49937b4a",
+  "b7c75032c320bb02", "b98d7a9b82bf1f1c", "ba27444a56b47322", "c2cdeb9f3334e28a", "c40727c66d04b725", "c42e00fca29d6172",
+  "c4b4e11faa29862c", "c56760b0c359d457", "c62abf5f7e98ca4b", "cade43cd82a25cfc", "cfb01a11f5344eea", "d0f12c3df400e6fd",
+  "d5a747cf10fc537e", "d625c658d5be0035", "dfbf85cc71c7dd60", "e0e2087b3efad83c", "e26bf3f5bc0eee72", "e509dc8b2493027f",
+  "e63971ad8dfe4dc3", "fe9d9907da5ee9a7",
+]);
+const termHash = (t: string) => createHash("sha256").update(t).digest("hex").slice(0, 16);
+/** One- and two-word phrases of a name, normalised like the banned terms. */
+function phrases(name: string): string[] {
+  const words = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  return [...words, ...words.slice(1).map((w, i) => `${words[i]} ${w}`)];
+}
 
 // ── Vocabulary and tables ─────────────────────────────────────────────────────
 
@@ -672,8 +686,7 @@ function assertGuarantees(pieces: PieceRecord[], makers: Maker[], sellers: Selle
 
   // Fictional names only.
   for (const name of [...makers.map((m) => m.name), ...sellers.map((s) => s.name)]) {
-    const low = name.toLowerCase();
-    for (const b of BANNED) if (new RegExp(`(^|[^a-z])${b.replace(/[.*+?^${}()|[\]\\&]/g, "\\$&")}([^a-z]|$)`).test(low)) fail(`name "${name}" contains banned term "${b}"`);
+    for (const phrase of phrases(name)) if (BANNED_HASHES.has(termHash(phrase))) fail(`name "${name}" contains a banned term ("${phrase}")`);
   }
 
   // Unique ids.

@@ -11,9 +11,11 @@ export const MAX_LIMIT = 20;
 const NEAR_MISS_THRESHOLD = 3;
 const MAX_NEAR_MISSES = 4;
 
-const AVAILABILITY: Record<"available" | "in_stock" | "any", StockStatus[]> = {
+const AVAILABILITY: Record<"available" | "in_stock" | "with_on_hold" | "any", StockStatus[]> = {
   available: ["in_stock", "made_to_order"],
   in_stock: ["in_stock"],
+  // Near misses only: sold pieces cannot be saved to a project, so a relaxation never offers them.
+  with_on_hold: ["in_stock", "made_to_order", "on_hold"],
   any: ["in_stock", "made_to_order", "on_hold", "sold"],
 };
 type Availability = keyof typeof AVAILABILITY;
@@ -104,12 +106,10 @@ export function relaxations(c: Constraints, unit: "cm" | "in", currency: Currenc
       constraints: { ...c, priceUsd: { ...c.priceUsd, min: toUsd(next, currency, rates) } },
     });
   }
-  if (c.availability !== "any") {
-    out.push(
-      c.availability === "in_stock"
-        ? { label: "also made to order", magnitude: 0.25, constraints: { ...c, availability: "available" } }
-        : { label: "include pieces on hold or sold (availability: any)", magnitude: 0.5, constraints: { ...c, availability: "any" } },
-    );
+  if (c.availability === "in_stock") {
+    out.push({ label: "also made to order", magnitude: 0.25, constraints: { ...c, availability: "available" } });
+  } else if (c.availability === "available") {
+    out.push({ label: "also pieces on hold", magnitude: 0.5, constraints: { ...c, availability: "with_on_hold" } });
   }
   if (c.materials?.length) {
     const siblings = [...new Set(c.materials.flatMap(siblingMaterials))].filter((m) => !c.materials!.includes(m));

@@ -38,7 +38,7 @@ function cookiesFrom(res: Response): string {
   return res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
 }
 
-async function authorize(scope: string, action: "approve" | "cancel") {
+async function authorize(scope: string, action: "approve" | "cancel", opts: { badRoleFirst?: boolean } = {}) {
   const { verifier, challenge } = await pkce();
   const state = b64url(crypto.getRandomValues(new Uint8Array(12)));
   const url = new URL(ctxState.as.authorization_endpoint);
@@ -52,13 +52,23 @@ async function authorize(scope: string, action: "approve" | "cancel") {
   assert(page.headers.get("content-security-policy")?.includes("frame-ancestors 'none'"), "consent page lacks frame-ancestors 'none'");
   const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
   assert(handle, "consent form has no handle");
-  const form = new URLSearchParams({ handle: handle.replace(/&amp;/g, "&"), role: "designer", name: "E2E Studio", action });
-  for (const s of scope.split(" ")) form.append("scope", s);
-  const post = await fetch(`${BASE}/authorize`, {
-    method: "POST", redirect: "manual",
-    headers: { "content-type": "application/x-www-form-urlencoded", cookie: cookiesFrom(page), origin: BASE },
-    body: form,
-  });
+  assert(html.includes("(unverified)"), "a registered client's name is not marked unverified");
+  const view = html.match(/name="view" value="([^"]+)"/)?.[1] ?? "";
+  const submit = (role: string) => {
+    const form = new URLSearchParams({ handle: handle.replace(/&amp;/g, "&"), view: view.replace(/&amp;/g, "&"), role, name: "E2E Studio", action });
+    for (const s of scope.split(" ")) form.append("scope", s);
+    return fetch(`${BASE}/authorize`, {
+      method: "POST", redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: cookiesFrom(page), origin: BASE },
+      body: form,
+    });
+  };
+  if (opts.badRoleFirst) {
+    const bad = await submit("constructor");
+    const again = await bad.text();
+    assert(bad.status === 400 && again.includes("Pick one of the three roles") && again.includes(handle), `invalid role answered ${bad.status} without the form`);
+  }
+  const post = await submit("designer");
   if (post.status !== 302) throw new Error(`POST /authorize answered ${post.status}: ${(await post.text()).slice(0, 300)}`);
   const location = new URL(post.headers.get("location")!);
   assert(location.searchParams.get("state") === state, "state was not returned");
@@ -143,7 +153,7 @@ async function main() {
     return "error=access_denied";
   });
   await step("consent page and approval", async () => {
-    const { location, verifier } = await authorize("catalog:read projects:read projects:write", "approve");
+    const { location, verifier } = await authorize("catalog:read projects:write", "approve", { badRoleFirst: true });
     const code = location.searchParams.get("code");
     assert(code, `no code in ${location}`);
     ctxState.code = code;
@@ -153,6 +163,7 @@ async function main() {
   await step("PKCE token exchange", async () => {
     ctxState.tokens = await token({ grant_type: "authorization_code", code: ctxState.code, redirect_uri: REDIRECT_URI, client_id: ctxState.client.client_id, code_verifier: ctxState.verifier, resource: MCP_URL });
     assert(ctxState.tokens.access_token && ctxState.tokens.refresh_token, "missing tokens");
+    assert(String(ctxState.tokens.scope).split(" ").includes("projects:read"), "projects:write was granted without projects:read");
     return `expires_in ${ctxState.tokens.expires_in}, scope ${ctxState.tokens.scope}`;
   });
   await step("initialize", async () => {

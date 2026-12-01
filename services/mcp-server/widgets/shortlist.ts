@@ -62,7 +62,7 @@ function savePanel(card: Card, holder: HTMLElement) {
   holder.replaceChildren(panel);
   loadProjects().then((list) => {
     const select = h("select", { "aria-label": "Project" },
-      ...list.map((p) => h("option", { value: p.name }, p.name)),
+      ...list.map((p) => h("option", { value: p.id }, p.name)),
       h("option", { value: "__new" }, "New project…"));
     const newName = h("input", { type: "text", "aria-label": "New project name", placeholder: "New project name", maxlength: 120, hidden: list.length > 0 });
     if (!list.length) select.value = "__new";
@@ -70,6 +70,7 @@ function savePanel(card: Card, holder: HTMLElement) {
     const room = h("input", { type: "text", "aria-label": "Room", placeholder: "Room (e.g. Living room)", maxlength: 60 });
     const go = h("button", { class: "btn primary", type: "button" }, "Save");
     go.addEventListener("click", async () => {
+      // Project ids, not names: two projects may share a name.
       const name = select.value === "__new" ? newName.value.trim() : select.value;
       if (!name) { status.textContent = "Enter a project name."; status.className = "status error"; return; }
       go.disabled = true;

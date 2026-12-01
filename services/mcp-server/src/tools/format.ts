@@ -127,14 +127,14 @@ export function toCard(piece: Piece | PieceCompact, ctx: Pick<ToolContext, "conf
   return card;
 }
 
-/** Three short lines per piece: what it is, size/price/availability, and where to find it. */
+/** Three short lines per piece. Image links stay in structured content; in a 50-card list they would cost more than they say. */
 export function cardText(card: PieceCard, index?: number): string {
   const head = `${index !== undefined ? `${index}. ` : ""}${card.title}, ${card.maker} (${card.period}${card.year ? `, c. ${card.year}` : ""})`;
   const mine = card.from_your_inventory ? " · your listing" : "";
   return [
     head,
     `   ${card.dimensions} · ${card.price_label} · ${card.availability_label} · ${card.location}${mine}`,
-    `   id ${card.id} · image ${card.image_url}`,
+    `   id ${card.id}`,
   ].join("\n");
 }
 

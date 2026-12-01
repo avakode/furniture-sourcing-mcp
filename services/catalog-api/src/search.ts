@@ -60,8 +60,11 @@ export function parseSearch(sp: URLSearchParams): ParsedSearch {
   };
 
   const f: AppliedFilters = { stock: [], include_price_on_request: true, sort: "relevance", limit: LIMITS.search_limit_default };
+  // Longer text is refused rather than cut, so a caller never gets results for a query it did not send.
   const q = sp.get("q")?.trim();
-  if (q) f.q = q;
+  if (q && q.length > LIMITS.q_max_chars) errors.push({ path: "q", message: `at most ${LIMITS.q_max_chars} characters (got ${q.length})` });
+  else if (q && tokens(q).length > LIMITS.q_max_words) errors.push({ path: "q", message: `at most ${LIMITS.q_max_words} words (got ${tokens(q).length})` });
+  else if (q) f.q = q;
   const cats = list(sp, "category"); if (cats.length) f.category = [...new Set(cats.map(resolveCategory))] as Category[];
   const mats = list(sp, "material"); if (mats.length) f.material = [...new Set(mats.map(resolveMaterial))] as Material[];
   const pers = list(sp, "period"); if (pers.length) f.period = [...new Set(pers.map(resolvePeriod))] as Period[];
@@ -93,7 +96,9 @@ export function parseSearch(sp: URLSearchParams): ParsedSearch {
     if (!Number.isInteger(n) || n < 1 || n > LIMITS.search_limit_max) errors.push({ path: "limit", message: `must be an integer between 1 and ${LIMITS.search_limit_max}` });
     else f.limit = n;
   }
-  if (errors.length) throw validationFailed("Invalid query parameters.", errors);
+  if (errors.length) {
+    throw validationFailed("Invalid query parameters.", errors, errors.some((e) => e.path === "q") ? "Shorten q to the key words (material, category, style) and pass sizes and prices as filters." : undefined);
+  }
   return { filters: f, cursor: sp.get("cursor") || null };
 }
 

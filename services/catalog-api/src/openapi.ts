@@ -12,7 +12,7 @@ const notFoundErr = { 404: problem("Not found") };
 const invalid = { 422: problem("Validation failed, unknown value or limit exceeded") };
 
 const SEARCH_PARAMS = [
-  query("q", "Free text over title, category, materials, maker, period, tags and description. Plural-tolerant; most words must match."),
+  query("q", `Free text over title, category, materials, maker, period, tags and description. Plural-tolerant; most words must match. At most ${LIMITS.q_max_chars} characters and ${LIMITS.q_max_words} words; longer text is refused with 422, not truncated.`, { type: "string", maxLength: LIMITS.q_max_chars }),
   query("category", "Comma-separated or repeated; OR inside.", { type: "string", enum: [...CATEGORIES] }),
   query("material", "Matches any material of the piece; OR inside."),
   query("period", "Style period; OR inside."),

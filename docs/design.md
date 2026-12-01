@@ -122,13 +122,14 @@ Transport: Streamable HTTP at `/mcp`. All requests need an OAuth access token.
 ### 3.1 Sign-in
 
 OAuth 2.1 authorization code flow with PKCE and dynamic client registration, served by the Worker itself
-(`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, `/register`,
-`/authorize`, `/token`). The `/authorize` page is the demo sign-in: pick a role (interior designer,
+(`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, `/oauth/register`,
+`/authorize`, `/oauth/token`). The `/authorize` page is the demo sign-in: pick a role (interior designer,
 gallery salesperson, homeowner), enter a display name, review the requested scopes, approve. The server
 then creates a private sandbox account for this connection. No passwords in the demo; in production this
 page redirects to the platform's own login.
 
-Scopes: `catalog:read`, `projects:read`, `projects:write`. A tool that needs a missing scope answers with a
+Scopes: `catalog:read`, `projects:read`, `projects:write` (granting `projects:write` also grants
+`projects:read`, since write tools return project names and totals). A tool that needs a missing scope answers with a
 clear error instead of failing silently.
 
 ### 3.2 Tools

@@ -1,5 +1,5 @@
 /**
- * Framework-agnostic tool layer. A tool is a plain definition object; `src/mcp/adapter.ts` is the
+ * Framework-agnostic tool layer. A tool is a plain definition object; `src/mcp/server.ts` is the
  * only place that knows the MCP SDK. Another framework needs another thin adapter, nothing else.
  */
 import type * as z from "zod";
@@ -105,6 +105,8 @@ export async function runTool<I extends z.ZodObject, O extends z.ZodObject>(
     }
     return await def.handler(parsed.data as z.infer<I>, ctx);
   } catch (error) {
+    // Only the error itself: inputs and context may hold account details.
+    if (!(error instanceof ToolError) && !(error instanceof CatalogError)) console.error(def.name, error);
     return { isError: true, text: errorText(error) };
   }
 }
