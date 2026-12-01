@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getCostSummary } from "../src/tools/cost";
 import { formatDimensions, toCm } from "../src/tools/format";
 import { comparePieces, getPieceDetails } from "../src/tools/pieces";
@@ -6,6 +6,8 @@ import { editProject, getProject, listProjects, saveToProject } from "../src/too
 import { relaxations, searchPieces } from "../src/tools/search";
 import { scorePiece, shortlistForBrief, sizeCaps } from "../src/tools/shortlist";
 import { runTool, TOOLS, type ToolDefinition } from "../src/tools";
+import { errorText } from "../src/tools/types";
+import { CatalogError } from "../src/catalog-client";
 import { normalizeMaterial, styleProfile } from "../src/tools/vocab";
 import { DEALER, makeCtx, PIECES, RATES } from "./fake-catalog";
 
@@ -101,6 +103,16 @@ describe("search_pieces", () => {
     const first = await run(searchPieces, { category: ["sideboard"], inventory: "mine_first" }, dealer.ctx);
     expect(first.structured.results[0].id).toBe("pc_sb000004");
     expect(first.structured.results[0].from_your_inventory).toBe(true);
+    const pages: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await run(searchPieces, { category: ["sideboard"], inventory: "mine_first", limit: 2, ...(cursor ? { cursor } : {}) }, dealer.ctx);
+      pages.push(...page.structured.results.map((r: { id: string }) => r.id));
+      cursor = page.structured.next_cursor ?? undefined;
+    } while (cursor);
+    const plain = await run(searchPieces, { category: ["sideboard"], limit: 20 }, dealer.ctx);
+    expect(new Set(pages).size).toBe(pages.length);
+    expect([...pages].sort()).toEqual(plain.structured.results.map((r: { id: string }) => r.id).sort());
     const only = await run(searchPieces, { query: "e", inventory: "mine_only" }, dealer.ctx);
     expect(only.structured.results.every((r: { from_your_inventory?: boolean }) => r.from_your_inventory)).toBe(true);
     const designer = makeCtx();
@@ -260,6 +272,53 @@ describe("projects", () => {
     expect(res.structured.project.name).toBe("Hale house");
     expect(res.structured.project.budget_usd).toBe(25000);
   });
+  it("create_if_missing takes only an id or the exact name", async () => {
+    const { ctx, catalog } = makeCtx();
+    const hall = await run(saveToProject, { project: "Hall", create_if_missing: true, items: [{ piece_id: "pc_sb000001" }] }, ctx);
+    expect(hall.structured.created).toBe(true);
+    expect(hall.structured.project.name).toBe("Hall");
+    const exact = await run(saveToProject, { project: "  hale RESIDENCE ", create_if_missing: true, items: [{ piece_id: "pc_sb000001" }] }, ctx);
+    expect(exact.structured.created).toBe(false);
+    expect(exact.structured.project.id).toBe("pj_1");
+    expect(catalog.projects.map((p) => p.name)).toEqual(["Hale residence", "Showroom wishlist", "Hall"]);
+  });
+  it("edit_project rejects a swap into a room that already holds the piece, before any write", async () => {
+    const { ctx, catalog } = makeCtx();
+    await run(saveToProject, { project: "Hale residence", items: [
+      { piece_id: "pc_sb000001", room: "Living room" }, { piece_id: "pc_sb000003", room: "Living room" }, { piece_id: "pc_sb000004", room: "living room " },
+    ] }, ctx);
+    const before = structuredClone(catalog.projects[0]);
+    catalog.calls = [];
+    const res = await run(editProject, { project: "Hale residence", operations: [
+      { op: "remove", item: "pc_sb000001" }, { op: "swap", item: "pc_sb000003", with_piece_id: "pc_sb000004" },
+    ] }, ctx);
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("No changes applied. Operation 2 (swap)");
+    expect(res.text).toContain("already in Living room");
+    expect(catalog.calls).toEqual([]);
+    expect(catalog.projects[0]).toEqual(before);
+  });
+  it("edit_project prices later steps with the piece an earlier swap put in", async () => {
+    const { ctx } = makeCtx();
+    await run(saveToProject, { project: "Hale residence", items: [{ piece_id: "pc_sb000001", room: "Living room" }] }, ctx);
+    const res = await run(editProject, { project: "Hale residence", operations: [
+      { op: "swap", item: "pc_sb000001", with_piece_id: "pc_sb000004" }, { op: "set_quantity", item: "pc_sb000001", quantity: 2 },
+    ] }, ctx);
+    const swapped = PIECES.find((p) => p.id === "pc_sb000004")!.price_usd!;
+    expect(res.structured.changes[1].cost_delta_usd).toBe(swapped);
+    expect(res.structured.changes[1].description).toContain(PIECES.find((p) => p.id === "pc_sb000004")!.title);
+  });
+  it("edit_project names a failing step and logs unexpected errors", async () => {
+    const { ctx, catalog } = makeCtx();
+    await run(saveToProject, { project: "Hale residence", items: [{ piece_id: "pc_sb000001", room: "Living room" }] }, ctx);
+    catalog.updateProject = async () => { throw new TypeError("boom"); };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await run(editProject, { project: "Hale residence", operations: [{ op: "set_quantity", item: "pc_sb000001", quantity: 2 }, { op: "rename", name: "Hale house" }] }, ctx);
+    expect(res.text).toContain("Saving the rename failed: an unexpected error. Already applied: ");
+    expect(res.text).toContain("quantity 1 → 2");
+    expect(err).toHaveBeenCalledWith("edit_project", expect.any(TypeError));
+    err.mockRestore();
+  });
   it("edit_project rejects a swap to a sold piece", async () => {
     const { ctx } = makeCtx();
     await run(saveToProject, { project: "Hale residence", items: [{ piece_id: "pc_sb000001" }] }, ctx);
@@ -341,5 +400,20 @@ describe("tool definitions", () => {
       expect(def.outputSchema.safeParse(res.structured).success, name).toBe(true);
       expect(res.text.length, name).toBeLessThan(6000);
     }
+  });
+});
+
+describe("catalog errors as next steps", () => {
+  it("maps problem codes to MCP-level advice and drops REST hints", () => {
+    const gone = errorText(new CatalogError(401, "unauthorized", "Unknown user.", "Create a sandbox account with POST /v1/users and send its id in X-User-Id."));
+    expect(gone).toContain("disconnect and reconnect the connector");
+    expect(gone).not.toMatch(/POST|\/v1\//);
+    const full = errorText(new CatalogError(422, "limit_exceeded", "An account can hold 50 projects.", "Delete a project you no longer need with DELETE /v1/projects/{id}."));
+    expect(full).toContain("maximum of 50 projects");
+    expect(full).toContain("save_to_project");
+    expect(full).not.toContain("DELETE");
+    const missing = errorText(new CatalogError(404, "not_found", "No piece with id 'pc_x'.", "Find ids with GET /v1/pieces."));
+    expect(missing).toBe("No piece with id 'pc_x'.");
+    expect(errorText(new CatalogError(409, "conflict", "Taken.", "Change that item's quantity instead."))).toContain("Next: Change that item's quantity instead.");
   });
 });

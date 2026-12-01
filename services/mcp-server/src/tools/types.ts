@@ -5,7 +5,7 @@
 import type * as z from "zod";
 import type { CatalogApi } from "../catalog-client";
 import { CatalogError } from "../catalog-client";
-import type { Currency, UserRole } from "../contract";
+import { LIMITS, type Currency, type UserRole } from "../contract";
 
 export const SCOPES = {
   "catalog:read": "Search the catalog and read piece details",
@@ -109,13 +109,36 @@ export async function runTool<I extends z.ZodObject, O extends z.ZodObject>(
   }
 }
 
+/** REST hints name HTTP verbs and paths the model cannot call; those are replaced or dropped. */
+const REST_HINT = /\b(GET|POST|PUT|PATCH|DELETE)\b|\/v1\//;
+
+function catalogNext(error: CatalogError): string | undefined {
+  switch (error.code) {
+    case "unauthorized":
+      return "The sandbox for this connection no longer exists (sandboxes idle for 30 days are deleted). Ask the user to disconnect and reconnect the connector to get a new one.";
+    case "limit_exceeded":
+      if (/projects/.test(error.detail)) {
+        return `The account already has the maximum of ${LIMITS.projects_per_user} projects. Reuse an existing one: save_to_project with its name, or edit_project to rename it.`;
+      }
+      if (/items/.test(error.detail)) {
+        return `A project holds at most ${LIMITS.items_per_project} items. Remove some with edit_project, or save to another project with save_to_project.`;
+      }
+      break;
+    case "piece_unavailable":
+      return "Call search_pieces for a similar piece that is available.";
+  }
+  if (error.hint && !REST_HINT.test(error.hint)) return error.hint;
+  if (error.code === "network_error" || error.status >= 500) return "try the same call again in a moment.";
+  return undefined;
+}
+
 export function errorText(error: unknown): string {
   if (error instanceof ToolError) return error.next ? `${error.message}\nNext: ${error.next}` : error.message;
   if (error instanceof CatalogError) {
     const lines = [error.detail];
     if (error.errors?.length) lines.push(error.errors.map((e) => `${e.path}: ${e.message}`).join("; "));
-    if (error.hint) lines.push(`Next: ${error.hint}`);
-    else if (error.code === "network_error" || error.status >= 500) lines.push("Next: try the same call again in a moment.");
+    const next = catalogNext(error);
+    if (next) lines.push(`Next: ${next}`);
     return lines.join("\n");
   }
   return "The server hit an unexpected problem while running this tool. Try the call again; if it fails twice, tell the user the catalog is unavailable.";

@@ -159,7 +159,7 @@ const inputSchema = z.object({
     .optional()
     .describe("Price limits per piece. Pieces with price on request are left out when a price limit is set."),
   availability: z.enum(["available", "in_stock", "any"]).optional().describe('"available" (default: in stock or made to order), "in_stock", or "any" (also on hold and sold)'),
-  inventory: z.enum(["all", "mine_first", "mine_only"]).optional().describe('Dealer accounts only: "mine_first" puts your own listings at the top of the first page, "mine_only" shows only them. Default "all".'),
+  inventory: z.enum(["all", "mine_first", "mine_only"]).optional().describe('Dealer accounts only: "mine_first" lifts your own listings to the top within each page (marked from_your_inventory), "mine_only" shows only them. Default "all".'),
   sort: z.enum(SORTS).optional().describe('Default "relevance"'),
   limit: z.number().int().min(1).max(MAX_LIMIT).optional().describe(`Results per page, default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}`),
   cursor: z.string().max(500).optional().describe("next_cursor from the previous page; repeat the same filters with it"),
@@ -288,23 +288,14 @@ export const searchPieces = defineTool({
     const limit = input.limit ?? DEFAULT_LIMIT;
     const query = toQuery(c, { sort: input.sort, limit, cursor: input.cursor });
 
-    let items: Piece[];
-    let total: number;
-    let nextCursor: string | null;
-    if (input.inventory === "mine_first" && !input.cursor) {
-      const [mine, all] = await Promise.all([
-        ctx.catalog.searchPieces({ ...query, seller_id: [ctx.user.sellerId!] }),
-        ctx.catalog.searchPieces(query),
-      ]);
-      const ids = new Set(mine.items.map((p) => p.id));
-      items = [...mine.items, ...all.items.filter((p) => !ids.has(p.id))].slice(0, limit);
-      total = all.total;
-      nextCursor = all.next_cursor;
-    } else {
-      const res = await ctx.catalog.searchPieces(query);
-      ({ items, total } = res);
-      nextCursor = res.next_cursor;
-    }
+    const res = await ctx.catalog.searchPieces(query);
+    const { total } = res;
+    const nextCursor = res.next_cursor;
+    // mine_first reorders each page instead of merging a second query, so the cursor stays honest:
+    // every piece appears exactly once across pages.
+    const items = input.inventory === "mine_first"
+      ? [...res.items.filter((p) => p.seller.id === ctx.user.sellerId), ...res.items.filter((p) => p.seller.id !== ctx.user.sellerId)]
+      : res.items;
 
     const results = items.slice(0, limit).map((p) => toCard(p, ctx));
     const output: SearchOutput = {

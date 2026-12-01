@@ -9,7 +9,7 @@ import { levenshtein } from "./vocab";
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const LONG_LEAD_WEEKS = 12;
 
-export const projectRefSchema = z.string().min(1).max(120).describe('Project id, or its name; a close name such as "hale" for "Hale residence" also works');
+export const projectRefSchema = z.string().min(1).max(120).describe('Project id, or its name; a close name such as "hale" for "Hale residence" also works when it matches exactly one project');
 
 export type Resolved = { summary: ProjectSummary; note?: string };
 
@@ -17,14 +17,18 @@ function listNames(projects: ProjectSummary[]): string {
   return projects.length ? projects.map((p) => `"${p.name}" (${p.id})`).join(", ") : "none yet";
 }
 
-/** Finds a project by id, exact name, or one unambiguous close name. */
-export async function resolveProject(ctx: ToolContext, ref: string): Promise<{ match: Resolved | null; projects: ProjectSummary[] }> {
+/**
+ * Finds a project by id, exact name, or one unambiguous close name. With `exactOnly` (save_to_project
+ * with create_if_missing) a close name does not count, so "Hall" creates "Hall" instead of landing in "Hale residence".
+ */
+export async function resolveProject(ctx: ToolContext, ref: string, opts: { exactOnly?: boolean } = {}): Promise<{ match: Resolved | null; projects: ProjectSummary[] }> {
   const { items: projects } = await ctx.catalog.listProjects();
   const byId = projects.find((p) => p.id === ref.trim());
   if (byId) return { match: { summary: byId }, projects };
   const needle = fold(ref);
   const exact = projects.find((p) => fold(p.name) === needle);
   if (exact) return { match: { summary: exact }, projects };
+  if (opts.exactOnly) return { match: null, projects };
   const tokens = needle.split(" ").filter(Boolean);
   const close = projects.filter((p) => {
     const name = fold(p.name);
@@ -212,7 +216,7 @@ export const saveToProject = defineTool({
   ].join("\n"),
   inputSchema: z.object({
     project: projectRefSchema,
-    create_if_missing: z.boolean().optional().describe("Create the project with this name when none matches. Default false."),
+    create_if_missing: z.boolean().optional().describe("Create the project with this name unless the id or the exact name (case-insensitive) exists; close names do not count. Default false."),
     items: z.array(saveItemSchema).min(1).max(20),
     client: z.string().max(120).optional().describe("Client name, only used when a new project is created"),
     budget: z.object({ total: z.number().positive(), currency: currencySchema }).optional().describe("Budget, only used when a new project is created"),
@@ -229,7 +233,7 @@ export const saveToProject = defineTool({
   scopes: ["projects:write"],
   async handler(input, ctx) {
     const meta = await ctx.catalog.meta();
-    const { match, projects } = await resolveProject(ctx, input.project);
+    const { match, projects } = await resolveProject(ctx, input.project, { exactOnly: input.create_if_missing === true });
     let summary: ProjectSummary;
     let created = false;
     if (match) {
@@ -302,6 +306,7 @@ const operationSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("set_budget"), budget: z.number().positive().nullable().describe("In `currency`; null clears it") }),
 ]);
 type Operation = z.infer<typeof operationSchema>;
+type SimItem = { piece_id: string; room: string; quantity: number; unit: number | null; title: string };
 
 const changeSchema = z.object({ op: z.string(), item_id: z.string().optional(), description: z.string(), cost_delta_usd: z.number().nullable() });
 
@@ -329,10 +334,14 @@ export const editProject = defineTool({
     const swapIds = input.operations.flatMap((o) => (o.op === "swap" ? [o.with_piece_id] : []));
     const swapTargets = swapIds.length ? await ctx.catalog.getPieces([...new Set(swapIds)]) : { items: [], missing: [] };
 
-    // Validate everything before touching the project.
+    // Validate everything before touching the project: replay the operations on a copy, so a
+    // collision the catalog would refuse halfway (same piece twice in one room) is caught up front.
     const problems: string[] = [];
-    const removed = new Set<string>();
-    const plan: { op: Operation; item?: ProjectItem }[] = [];
+    const sim = new Map(project.items.map((i) => [i.id, { piece_id: i.piece_id, room: i.room, quantity: i.quantity, unit: i.piece?.price_usd ?? null, title: itemTitle(i) }]));
+    const roomKey = (room: string) => room.trim().toLowerCase() || "general";
+    const twinOf = (itemId: string, pieceId: string, room: string) =>
+      [...sim].find(([id, s]) => id !== itemId && s.piece_id === pieceId && roomKey(s.room) === roomKey(room))?.[0];
+    const plan: { op: Operation; item?: ProjectItem; before?: SimItem }[] = [];
     const itemList = project.items.map((i) => `${i.id} (${itemTitle(i)}, ${i.room})`).join(", ") || "none";
     input.operations.forEach((op, index) => {
       const where = `Operation ${index + 1} (${op.op})`;
@@ -345,15 +354,26 @@ export const editProject = defineTool({
       }
       const item = byId ?? byPiece[0];
       if (!item) { problems.push(`${where}: "${op.item}" is not in "${project.name}". Items: ${itemList}.`); return; }
-      if (removed.has(item.id)) { problems.push(`${where}: item ${item.id} is removed by an earlier operation.`); return; }
-      if (op.op === "remove") removed.add(item.id);
+      const cur = sim.get(item.id);
+      if (!cur) { problems.push(`${where}: item ${item.id} is removed by an earlier operation.`); return; }
+      const before = { ...cur };
+      if (op.op === "remove") sim.delete(item.id);
       if (op.op === "swap") {
         const target = swapTargets.items.find((p) => p.id === op.with_piece_id);
-        if (!target) problems.push(`${where}: no piece "${op.with_piece_id}" in the catalog.`);
-        else if (target.stock.status === "sold") problems.push(`${where}: ${target.title} (${target.id}) is sold; pick another piece.`);
-        else if (op.with_piece_id === item.piece_id) problems.push(`${where}: item ${item.id} already holds ${op.with_piece_id}.`);
+        if (!target) { problems.push(`${where}: no piece "${op.with_piece_id}" in the catalog.`); return; }
+        if (target.stock.status === "sold") { problems.push(`${where}: ${target.title} (${target.id}) is sold; pick another piece.`); return; }
+        if (op.with_piece_id === cur.piece_id) { problems.push(`${where}: item ${item.id} already holds ${op.with_piece_id}.`); return; }
+        const twin = twinOf(item.id, target.id, cur.room);
+        if (twin) { problems.push(`${where}: ${target.title} is already in ${cur.room} as item ${twin}; change that item's quantity or remove one of them.`); return; }
+        Object.assign(cur, { piece_id: target.id, unit: target.price_usd, title: target.title });
       }
-      plan.push({ op, item });
+      if (op.op === "move") {
+        const twin = twinOf(item.id, cur.piece_id, op.room);
+        if (twin) { problems.push(`${where}: ${cur.title} is already in ${op.room} as item ${twin}; change that item's quantity or remove one of them.`); return; }
+        cur.room = op.room.trim() || "General";
+      }
+      if (op.op === "set_quantity") cur.quantity = op.quantity;
+      plan.push({ op, item, before });
     });
     if (problems.length) {
       throw new ToolError(`No changes applied. ${problems.join(" ")}`, "Fix the listed operations and send the whole list again.");
@@ -361,11 +381,15 @@ export const editProject = defineTool({
 
     const changes: z.infer<typeof changeSchema>[] = [];
     const projectPatch: { name?: string; budget_usd?: number | null } = {};
-    let applied = 0;
+    // `before` is the item as the earlier operations left it, so a swap followed by set_quantity prices the new piece.
+    let step = "";
     try {
-      for (const { op, item } of plan) {
-        const qty = item?.quantity ?? 1;
-        const oldUnit = item?.piece?.price_usd ?? null;
+      for (const [index, { op, item, before }] of plan.entries()) {
+        step = `Operation ${index + 1} (${op.op})`;
+        const qty = before?.quantity ?? 1;
+        const oldUnit = before?.unit ?? null;
+        const title = before?.title ?? "";
+        const room = before?.room ?? "";
         switch (op.op) {
           case "rename":
             projectPatch.name = op.name;
@@ -383,34 +407,37 @@ export const editProject = defineTool({
             const delta = oldUnit === null || target.price_usd === null ? null : (target.price_usd - oldUnit) * qty;
             changes.push({
               op: op.op, item_id: item!.id, cost_delta_usd: delta,
-              description: `Swapped ${itemTitle(item!)} for ${target.title} in ${item!.room}` + (delta === null ? " (price on request, difference unknown)" : ` (${delta >= 0 ? "+" : "−"}${formatMoney(Math.abs(delta), "USD")})`),
+              description: `Swapped ${title} for ${target.title} in ${room}` + (delta === null ? " (price on request, difference unknown)" : ` (${delta >= 0 ? "+" : "−"}${formatMoney(Math.abs(delta), "USD")})`),
             });
             break;
           }
           case "remove":
             await ctx.catalog.removeItem(project.id, item!.id);
-            changes.push({ op: op.op, item_id: item!.id, description: `Removed ${itemTitle(item!)} from ${item!.room}`, cost_delta_usd: oldUnit === null ? null : -oldUnit * qty });
+            changes.push({ op: op.op, item_id: item!.id, description: `Removed ${title} from ${room}`, cost_delta_usd: oldUnit === null ? null : -oldUnit * qty });
             break;
           case "move":
             await ctx.catalog.updateItem(project.id, item!.id, { room: op.room });
-            changes.push({ op: op.op, item_id: item!.id, description: `Moved ${itemTitle(item!)} from ${item!.room} to ${op.room}`, cost_delta_usd: 0 });
+            changes.push({ op: op.op, item_id: item!.id, description: `Moved ${title} from ${room} to ${op.room}`, cost_delta_usd: 0 });
             break;
           case "set_quantity":
             await ctx.catalog.updateItem(project.id, item!.id, { quantity: op.quantity });
-            changes.push({ op: op.op, item_id: item!.id, description: `${itemTitle(item!)}: quantity ${qty} → ${op.quantity}`, cost_delta_usd: oldUnit === null ? null : oldUnit * (op.quantity - qty) });
+            changes.push({ op: op.op, item_id: item!.id, description: `${title}: quantity ${qty} → ${op.quantity}`, cost_delta_usd: oldUnit === null ? null : oldUnit * (op.quantity - qty) });
             break;
           case "set_note":
             await ctx.catalog.updateItem(project.id, item!.id, { note: op.note ? op.note : null });
-            changes.push({ op: op.op, item_id: item!.id, description: op.note ? `Note on ${itemTitle(item!)} set` : `Note on ${itemTitle(item!)} cleared`, cost_delta_usd: 0 });
+            changes.push({ op: op.op, item_id: item!.id, description: op.note ? `Note on ${title} set` : `Note on ${title} cleared`, cost_delta_usd: 0 });
             break;
         }
-        applied++;
       }
-      if (Object.keys(projectPatch).length) await ctx.catalog.updateProject(project.id, projectPatch);
+      if (Object.keys(projectPatch).length) {
+        step = "Saving " + [projectPatch.name !== undefined ? "the rename" : "", projectPatch.budget_usd !== undefined ? "the budget" : ""].filter(Boolean).join(" and ");
+        await ctx.catalog.updateProject(project.id, projectPatch);
+      }
     } catch (error) {
-      const done = changes.slice(0, applied).map((c) => c.description).join("; ") || "nothing";
-      const reason = error instanceof CatalogError ? error.detail : "the catalog did not respond";
-      throw new ToolError(`Operation ${applied + 1} failed: ${reason}. Already applied: ${done}.`, "Call get_project to see the current state before retrying the rest.");
+      const done = changes.filter((c) => c.item_id !== undefined).map((c) => c.description).join("; ") || "nothing";
+      if (!(error instanceof CatalogError)) console.error("edit_project", error);
+      const reason = error instanceof CatalogError ? error.detail : "an unexpected error";
+      throw new ToolError(`${step} failed: ${reason}. Already applied: ${done}.`, "Call get_project to see the current state before retrying the rest.");
     }
 
     const after = await ctx.catalog.getProject(project.id);
