@@ -1,10 +1,10 @@
 import * as z from "zod";
 import type { PieceQuery } from "../catalog-client";
 import { CATEGORIES, MATERIALS, PERIODS, SORTS, type Category, type Currency, type Material, type Period, type Piece, type StockStatus } from "../contract";
-import { cardText, formatMoney, fromCm, pieceCardSchema, toCard, toCm, toUsd, fromUsd, type Rates } from "./format";
+import { cardText, count, formatMoney, fromCm, pieceCardSchema, toCard, toCm, toUsd, fromUsd, type Rates } from "./format";
 import { currencySchema, locationSchema, rangeSchema, unitSchema } from "./schemas";
 import { defineTool, ToolError, type ToolContext } from "./types";
-import { NEIGHBOUR_CATEGORIES, normalizeCategory, normalizeList, normalizeMaterial, normalizePeriod, siblingMaterials } from "./vocab";
+import { collectList, NEIGHBOUR_CATEGORIES, normalizeCategory, normalizeMaterial, normalizePeriod, siblingMaterials, throwUnknown, type UnknownValues } from "./vocab";
 
 export const DEFAULT_LIMIT = 8;
 export const MAX_LIMIT = 20;
@@ -176,11 +176,16 @@ export async function buildConstraints(input: SearchInput, ctx: ToolContext, rat
       dims[axis] = { min: r.min === undefined ? undefined : toCm(r.min, unit), max: r.max === undefined ? undefined : toCm(r.max, unit) };
     }
   }
+  const unknown: UnknownValues = [];
+  const categories = collectList("category", input.category, normalizeCategory, CATEGORIES, unknown);
+  const materials = collectList("materials", input.materials, normalizeMaterial, MATERIALS, unknown);
+  const periods = collectList("period", input.period, normalizePeriod, PERIODS, unknown);
+  throwUnknown(unknown);
   const c: Constraints = {
     q: input.query?.trim() || undefined,
-    categories: normalizeList("category", input.category, normalizeCategory, CATEGORIES),
-    materials: normalizeList("materials", input.materials, normalizeMaterial, MATERIALS),
-    periods: normalizeList("period", input.period, normalizePeriod, PERIODS),
+    categories,
+    materials,
+    periods,
     makers: input.maker ? [input.maker] : undefined,
     country: input.location?.country,
     city: input.location?.city,
@@ -315,7 +320,7 @@ export const searchPieces = defineTool({
       else if (total === 0) output.no_results_reason = await explainNoResults(ctx, c);
     }
 
-    const lines = [`${total === 0 ? "No" : `${results.length} of ${total}`} matches for ${describeFilters(input, c, unit, currency, rates)}.`];
+    const lines = [`${total === 0 ? "No" : `${results.length} of`} ${count(total, "match", "matches").replace(/^0 /, "")} for ${describeFilters(input, c, unit, currency, rates)}.`];
     results.forEach((card, i) => lines.push(cardText(card, i + 1)));
     if (nextCursor) lines.push(`More results: call again with the same filters and cursor "${nextCursor}".`);
     if (output.near_misses) {

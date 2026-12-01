@@ -1,9 +1,9 @@
 import * as z from "zod";
 import type { Currency, PieceCompact } from "../contract";
-import { formatMoney, fromUsd, toUsd } from "./format";
+import { count, formatMoney, fromUsd, toUsd } from "./format";
 import { fetchPieces } from "./pieces";
 import { requireProject } from "./projects";
-import { currencySchema, pieceIdSchema } from "./schemas";
+import { budgetSchema, currencySchema, pieceIdSchema, readBudget } from "./schemas";
 import { defineTool, requireScope, ToolError } from "./types";
 
 const lineSchema = z.object({
@@ -47,7 +47,7 @@ export const getCostSummary = defineTool({
     project: z.string().min(1).max(120).optional().describe("Project id or name. Give either project or items."),
     room: z.string().max(60).optional().describe("Only this room of the project"),
     items: z.array(z.object({ piece_id: pieceIdSchema, quantity: z.number().int().min(1).max(99).optional() })).min(1).max(20).optional().describe("Ad-hoc list instead of a project"),
-    budget: z.number().positive().optional().describe("Budget in `currency`. Default: the project's budget."),
+    budget: budgetSchema("Budget; default the project's budget").optional(),
     currency: currencySchema,
   }),
   outputSchema,
@@ -64,7 +64,8 @@ export const getCostSummary = defineTool({
 
     let entries: { piece: Pick<PieceCompact, "title" | "price" | "price_usd" | "stock"> | null; pieceId: string; room: string | null; quantity: number }[];
     let scope: string;
-    let budgetUsd: number | null = input.budget === undefined ? null : toUsd(input.budget, currency, rates);
+    const given = input.budget === undefined ? null : readBudget(input.budget, currency);
+    let budgetUsd: number | null = given === null ? null : toUsd(given.total, given.currency, rates);
     if (input.project) {
       requireScope(ctx, "projects:read", "get_cost_summary with a project");
       const resolved = await requireProject(ctx, input.project);
@@ -83,7 +84,7 @@ export const getCostSummary = defineTool({
     } else {
       const pieces = await fetchPieces(ctx, input.items!.map((i) => i.piece_id));
       entries = input.items!.map((i) => ({ piece: pieces.find((p) => p.id === i.piece_id)!, pieceId: i.piece_id, room: null, quantity: i.quantity ?? 1 }));
-      scope = `${entries.length} pieces`;
+      scope = count(entries.length, "piece");
     }
 
     const lines: Line[] = [];
@@ -122,7 +123,7 @@ export const getCostSummary = defineTool({
 
     const m = (n: number) => formatMoney(n, currency);
     const text = [
-      `Cost of ${scope}: ${m(total)} for ${lines.length} priced line${lines.length === 1 ? "" : "s"}.`,
+      `Cost of ${scope}: ${m(total)} for ${count(lines.length, "priced line")}.`,
       budget !== null ? (total > budget ? `Over the ${m(budget)} budget by ${m(total - budget)}.` : `Within the ${m(budget)} budget; ${m(budget - total)} remaining.`) : "No budget to check against.",
       ...output.subtotals_by_room.map((r) => `- ${r.room}: ${m(r.total)}`),
       output.most_expensive.length ? `Most expensive: ${output.most_expensive.map((l) => `${l.title} ${m(l.line_total)}`).join("; ")}.` : "",

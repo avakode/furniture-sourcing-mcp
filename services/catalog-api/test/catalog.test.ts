@@ -196,6 +196,14 @@ describe("single, batch, sellers, pages", () => {
     expect(many.status).toBe(422);
   });
 
+  it("listing page shows the USD equivalent only for non-USD prices", async () => {
+    const items = (await search("limit=50&stock=any")).body.items;
+    const usd = items.find((p) => p.price?.currency === "USD")!;
+    const other = items.find((p) => p.price && p.price.currency !== "USD")!;
+    expect(await (await call(`/pieces/${usd.id}`)).text()).not.toContain("(about USD");
+    expect(await (await call(`/pieces/${other.id}`)).text()).toContain("(about USD");
+  });
+
   it("serves the dealer seller with 12-18 listings across 6+ categories", async () => {
     const { DEALER_SELLER_ID } = await import("../src/catalog");
     const s = await getJson(`/v1/sellers/${DEALER_SELLER_ID}`);

@@ -191,7 +191,7 @@ async function main() {
     return `${data.total} matches, ${data.near_misses?.length ?? 0} near misses`;
   });
   await step("shortlist_for_brief", async () => {
-    const { data } = await callTool("shortlist_for_brief", { room: "living_room", style: "warm mid-century", room_size: { length: 520, width: 400 }, unit: "cm", budget: { total: 15000 } });
+    const { data } = await callTool("shortlist_for_brief", { room: "living_room", style: "warm mid-century", room_size: { length: 5.2, width: 4, unit: "m" }, budget: 15000 });
     return `${data.slots.length} slots, plan $${data.plan.total_usd}, ${data.unmet.length} unmet`;
   });
   await step("get_piece_details", async () => {
@@ -207,7 +207,8 @@ async function main() {
     return `${data.account.role}, ${data.projects.length} projects`;
   });
   await step("save_to_project", async () => {
-    const { data } = await callTool("save_to_project", { project: "E2E check", create_if_missing: true, items: [{ piece_id: pieceIds[0], room: "Living room" }] });
+    const { data } = await callTool("save_to_project", { project: "E2E check", create_if_missing: true, budget: 9000, items: [{ piece_id: pieceIds[0], room: "Living room" }] });
+    assert(data.project.budget_usd === 9000, `budget ${data.project.budget_usd}`);
     ctxState.projectId = data.project.id;
     return `created ${data.created}, added ${data.added.length}, skipped ${data.skipped.length}`;
   });
@@ -222,6 +223,12 @@ async function main() {
   await step("get_cost_summary", async () => {
     const { data } = await callTool("get_cost_summary", { project: ctxState.projectId, currency: "EUR" });
     return `total €${data.total}, remaining ${data.remaining}`;
+  });
+  await step("schema error has a next step", async () => {
+    const result = await rpc("tools/call", { name: "get_cost_summary", arguments: { project: ctxState.projectId, budget: "lots" } });
+    const text = result.content?.[0]?.text ?? "";
+    assert(result.isError && text.includes("Next: check budget"), `got ${text.slice(0, 200)}`);
+    return text.split("\n").pop()!.slice(0, 90);
   });
   for (const uri of ["ui://furniture/shortlist.html", "ui://furniture/project-board.html"]) {
     await step(`resources/read ${uri.split("/").pop()}`, async () => {

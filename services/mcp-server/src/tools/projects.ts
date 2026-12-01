@@ -1,8 +1,8 @@
 import * as z from "zod";
 import { CatalogError } from "../catalog-client";
 import { LIMITS, type Project, type ProjectItem, type ProjectSummary } from "../contract";
-import { availabilityLabel, formatDimensions, formatMoney, imageUrl, priceLabel, toUsd, userMoney, type Rates } from "./format";
-import { currencySchema, pieceIdSchema } from "./schemas";
+import { availabilityLabel, count, formatDimensions, formatMoney, imageUrl, priceLabel, toUsd, userMoney, type Rates } from "./format";
+import { budgetSchema, currencySchema, pieceIdSchema, readBudget } from "./schemas";
 import { defineTool, ToolError, type ToolContext } from "./types";
 import { levenshtein } from "./vocab";
 
@@ -75,7 +75,7 @@ export function summaryOut(p: ProjectSummary): z.infer<typeof projectSummarySche
 function summaryLine(p: ProjectSummary, ctx: ToolContext, rates: Rates): string {
   const budget = p.budget_usd === null ? "no budget" : `budget ${userMoney(p.budget_usd, ctx.user, rates)}`;
   const por = p.price_on_request_count ? `, ${p.price_on_request_count} price on request` : "";
-  return `${p.name}${p.client ? ` (client: ${p.client})` : ""} · ${p.item_count} items in ${p.rooms.length} rooms · ${userMoney(p.total_usd, ctx.user, rates)}${por} · ${budget} · id ${p.id}`;
+  return `${p.name}${p.client ? ` (client: ${p.client})` : ""} · ${count(p.item_count, "item")} in ${count(p.rooms.length, "room")} · ${userMoney(p.total_usd, ctx.user, rates)}${por} · ${budget} · id ${p.id}`;
 }
 
 export const listProjects = defineTool({
@@ -96,7 +96,7 @@ export const listProjects = defineTool({
     const [{ items }, meta] = await Promise.all([ctx.catalog.listProjects(), ctx.catalog.meta()]);
     const account = { name: ctx.user.name, role: ctx.user.role, units: ctx.user.units, currency: ctx.user.currency };
     const lines = [`${account.name} · ${account.role} · ${account.units}, ${account.currency}`];
-    lines.push(items.length ? `${items.length} projects:` : "No projects yet. save_to_project with create_if_missing: true creates one.");
+    lines.push(items.length ? `${count(items.length, "project")}:` : "No projects yet. save_to_project with create_if_missing: true creates one.");
     for (const p of items) lines.push(`- ${summaryLine(p, ctx, meta.currency_rates)}`);
     return { text: lines.join("\n"), structured: { account, projects: items.map(summaryOut) } };
   },
@@ -162,7 +162,7 @@ export function projectDetail(project: Project, ctx: ToolContext): ProjectDetail
 function projectText(d: ProjectDetail, ctx: ToolContext, rates: Rates): string {
   const p = d.project;
   const lines = [
-    `${p.name}${p.client ? ` (client: ${p.client})` : ""} · ${p.items} items · total ${userMoney(p.total_usd, ctx.user, rates)}` +
+    `${p.name}${p.client ? ` (client: ${p.client})` : ""} · ${count(p.items, "item")} · total ${userMoney(p.total_usd, ctx.user, rates)}` +
       (p.budget_usd !== null ? ` of ${userMoney(p.budget_usd, ctx.user, rates)} (${p.remaining_usd! >= 0 ? "remaining" : "over by"} ${userMoney(Math.abs(p.remaining_usd!), ctx.user, rates)})` : " · no budget") +
       ` · id ${p.id}`,
   ];
@@ -219,7 +219,7 @@ export const saveToProject = defineTool({
     create_if_missing: z.boolean().optional().describe("Create the project with this name unless the id or the exact name (case-insensitive) exists; close names do not count. Default false."),
     items: z.array(saveItemSchema).min(1).max(20),
     client: z.string().max(120).optional().describe("Client name, only used when a new project is created"),
-    budget: z.object({ total: z.number().positive(), currency: currencySchema }).optional().describe("Budget, only used when a new project is created"),
+    budget: budgetSchema("Budget, only used when a new project is created").optional(),
   }),
   outputSchema: z.object({
     project: projectSummarySchema,
@@ -240,7 +240,8 @@ export const saveToProject = defineTool({
       summary = match.summary;
     } else if (input.create_if_missing) {
       const name = input.project.trim();
-      const budgetUsd = input.budget ? toUsd(input.budget.total, input.budget.currency ?? ctx.user.currency, meta.currency_rates) : undefined;
+      const budget = input.budget === undefined ? null : readBudget(input.budget, ctx.user.currency);
+      const budgetUsd = budget ? toUsd(budget.total, budget.currency, meta.currency_rates) : undefined;
       // No idempotency key: exact-name resolution above already turns a retry into a save to the same project.
       summary = await ctx.catalog.createProject(
         { name, ...(input.client ? { client: input.client } : {}), ...(budgetUsd ? { budget_usd: budgetUsd } : {}) },
@@ -302,7 +303,7 @@ const operationSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("set_quantity"), item: itemRef, quantity: z.number().int().min(1).max(LIMITS.quantity_max) }),
   z.object({ op: z.literal("set_note"), item: itemRef, note: z.string().max(500).nullable().describe("null or empty clears it") }),
   z.object({ op: z.literal("rename"), name: z.string().min(1).max(120) }),
-  z.object({ op: z.literal("set_budget"), budget: z.number().positive().nullable().describe("In `currency`; null clears it") }),
+  z.object({ op: z.literal("set_budget"), budget: budgetSchema("New budget; null clears it").nullable() }),
 ]);
 type Operation = z.infer<typeof operationSchema>;
 type SimItem = { piece_id: string; room: string; quantity: number; unit: number | null; title: string };
@@ -395,7 +396,8 @@ export const editProject = defineTool({
             changes.push({ op: op.op, description: `Renamed "${project.name}" to "${op.name}"`, cost_delta_usd: 0 });
             break;
           case "set_budget": {
-            const usd = op.budget === null ? null : toUsd(op.budget, input.currency ?? ctx.user.currency, rates);
+            const b = op.budget === null ? null : readBudget(op.budget, input.currency ?? ctx.user.currency);
+            const usd = b === null ? null : toUsd(b.total, b.currency, rates);
             projectPatch.budget_usd = usd;
             changes.push({ op: op.op, description: usd === null ? "Cleared the budget" : `Budget set to ${userMoney(usd, ctx.user, rates)}`, cost_delta_usd: 0 });
             break;
@@ -443,7 +445,7 @@ export const editProject = defineTool({
     const net = changes.reduce((s, c) => s + (c.cost_delta_usd ?? 0), 0);
     const lines = [
       resolved.note,
-      `Applied ${changes.length} change${changes.length > 1 ? "s" : ""} to "${after.name}":`,
+      `Applied ${count(changes.length, "change")} to "${after.name}":`,
       ...changes.map((c) => `- ${c.description}`),
       `Net change ${net >= 0 ? "+" : "−"}${userMoney(Math.abs(net), ctx.user, rates)} · total now ${userMoney(after.total_usd, ctx.user, rates)}` +
         (after.budget_usd !== null ? ` of ${userMoney(after.budget_usd, ctx.user, rates)}` : "") + ".",

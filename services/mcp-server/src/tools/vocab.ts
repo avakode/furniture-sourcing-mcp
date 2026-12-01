@@ -37,10 +37,14 @@ const MATERIAL_SYNONYMS: Record<string, Material> = {
   wool: "wool", sheepskin: "wool", suede: "leather", "travertino": "travertine", "carrara": "marble",
   smoked: "glass", "smoked glass": "glass", stoneware: "ceramic", porcelain: "ceramic", terracotta: "ceramic",
 };
-const FILLER = /\b(solid|wood|wooden|veneer|veneered|stone|metal|natural|polished|brushed|oiled|fabric|upholstery|upholstered|top|frame|base)\b/g;
+const FILLER = /\b(solid|real|genuine|wood|wooden|veneer|veneered|stone|metal|natural|polished|brushed|oiled|fabric|upholstery|upholstered|top|frame|base|finish|hardware|material)\b/g;
+/** Hyphens, brackets and commas from free text ("solid-oak", "oak (solid)") become spaces. */
+const words = (s: string) => s.replace(/[^\p{L}\p{N}&]+/gu, " ").replace(/\s+/g, " ").trim();
 
 export function normalizeMaterial(input: string): Material | null {
   const raw = fold(input);
+  const spaced = words(raw);
+  if (spaced !== raw) return normalizeMaterial(spaced);
   const direct = MATERIALS.find((m) => fold(m) === raw);
   if (direct) return direct;
   if (MATERIAL_SYNONYMS[raw]) return MATERIAL_SYNONYMS[raw];
@@ -51,8 +55,10 @@ export function normalizeMaterial(input: string): Material | null {
   return MATERIALS.find((m) => fold(m) === plural) ?? null;
 }
 
+const CATEGORY_FILLER = /\b(piece|pieces|furniture|item|items|vintage|style)\b/g;
+
 export function normalizeCategory(input: string): Category | null {
-  const raw = fold(input).replace(/[\s-]+/g, "_");
+  const raw = words(fold(input).replace(CATEGORY_FILLER, " ")).replace(/[\s-]+/g, "_");
   const candidates = [raw, raw.replace(/s$/, ""), raw.replace(/es$/, ""), raw.replace(/ies$/, "y")];
   const aliases: Record<string, Category> = {
     buffet: "sideboard", dresser: "cabinet", chest_of_drawers: "cabinet", shelf: "bookcase", shelving: "bookcase",
@@ -67,8 +73,10 @@ export function normalizeCategory(input: string): Category | null {
   return null;
 }
 
+const PERIOD_FILLER = /\b(style|styled|design|era|period|inspired|furniture)\b/g;
+
 export function normalizePeriod(input: string): Period | null {
-  const raw = fold(input).replace(/[\s_-]+/g, " ");
+  const raw = words(fold(input).replace(/[_-]+/g, " ").replace(PERIOD_FILLER, " "));
   const direct = PERIODS.find((p) => fold(p).replace(/-/g, " ") === raw);
   if (direct) return direct;
   const aliases: Record<string, Period> = {
@@ -81,12 +89,15 @@ export function normalizePeriod(input: string): Period | null {
   return aliases[raw] ?? null;
 }
 
-/** Normalises a list or throws one error that names every unknown value with its closest matches. */
-export function normalizeList<T extends string>(
+export type UnknownValues = { field: string; problems: string[]; vocabulary: readonly string[] }[];
+
+/** Normalises a list; unknown values go to `unknown` so several fields can be reported in one error. */
+export function collectList<T extends string>(
   field: string,
   inputs: string[] | undefined,
   normalize: (s: string) => T | null,
   vocabulary: readonly T[],
+  unknown: UnknownValues,
 ): T[] | undefined {
   if (!inputs?.length) return undefined;
   const out: T[] = [];
@@ -99,12 +110,31 @@ export function normalizeList<T extends string>(
       problems.push(`"${input}" (closest: ${closest(input, vocabulary).join(", ")})`);
     }
   }
-  if (problems.length) {
-    throw new ToolError(
-      `Unknown ${field}: ${problems.join("; ")}. Valid ${field}: ${vocabulary.join(", ")}.`,
-      `Call again with one of the closest values, or drop ${field}.`,
-    );
-  }
+  if (problems.length) unknown.push({ field, problems, vocabulary });
+  return out;
+}
+
+/** One error naming every unknown value per field, with the full vocabulary only for the fields that failed. */
+export function throwUnknown(unknown: UnknownValues): void {
+  if (!unknown.length) return;
+  const fields = unknown.map((u) => u.field);
+  throw new ToolError(
+    `Unknown ${unknown.map((u) => `${u.field}: ${u.problems.join("; ")}`).join(". Unknown ")}. ` +
+      unknown.map((u) => `Valid ${u.field}: ${u.vocabulary.join(", ")}.`).join(" "),
+    `Call again with one of the closest values, or drop ${fields.join(" and ")}.`,
+  );
+}
+
+/** Normalises a list or throws one error that names every unknown value with its closest matches. */
+export function normalizeList<T extends string>(
+  field: string,
+  inputs: string[] | undefined,
+  normalize: (s: string) => T | null,
+  vocabulary: readonly T[],
+): T[] | undefined {
+  const unknown: UnknownValues = [];
+  const out = collectList(field, inputs, normalize, vocabulary, unknown);
+  throwUnknown(unknown);
   return out;
 }
 

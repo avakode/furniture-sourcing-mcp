@@ -1,7 +1,7 @@
 import * as z from "zod";
 import type { Piece } from "../contract";
 import { availabilityLabel, formatDimensions, formatMoney, fromCm, imageUrl, priceLabel, publicUrl, toCard, toCm, toUsd } from "./format";
-import { currencySchema, pieceIdSchema, unitSchema } from "./schemas";
+import { budgetSchema, currencySchema, pieceIdSchema, readBudget, unitSchema } from "./schemas";
 import { defineTool, ToolError, type ToolContext } from "./types";
 
 /** Batch fetch that fails with the ids that do not exist and how to find valid ones. */
@@ -165,7 +165,7 @@ export const comparePieces = defineTool({
         max_width: z.number().positive().optional(),
         max_depth: z.number().positive().optional(),
         max_height: z.number().positive().optional(),
-        budget: z.number().positive().optional().describe("Per piece, in `currency`"),
+        budget: budgetSchema("Per-piece budget").optional(),
       })
       .optional()
       .describe("Limits in `unit` and `currency`"),
@@ -214,8 +214,9 @@ export const comparePieces = defineTool({
         check("depth", f.max_depth);
         check("height", f.max_height);
         if (f.budget !== undefined) {
+          const b = readBudget(f.budget, currency);
           if (p.price_usd === null) reasons.push("price on request, cannot check the budget");
-          else if (p.price_usd > toUsd(f.budget, currency, rates)) reasons.push(`price ${priceLabel(p)} is over ${formatMoney(f.budget, currency)}`);
+          else if (p.price_usd > toUsd(b.total, b.currency, rates)) reasons.push(`price ${priceLabel(p)} is over ${formatMoney(b.total, b.currency)}`);
         }
         return { id: p.id, fits: reasons.length === 0, reasons };
       });

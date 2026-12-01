@@ -37,10 +37,15 @@ export function priceLabel(piece: Pick<Piece, "price" | "price_usd">): string {
 export function availabilityLabel(stock: { status: StockStatus; lead_time_weeks: number | null }): string {
   switch (stock.status) {
     case "in_stock": return "In stock";
-    case "made_to_order": return stock.lead_time_weeks ? `Made to order, ${stock.lead_time_weeks} weeks` : "Made to order";
+    case "made_to_order": return stock.lead_time_weeks ? `Made to order, ${count(stock.lead_time_weeks, "week")}` : "Made to order";
     case "on_hold": return "On hold";
     case "sold": return "Sold";
   }
+}
+
+/** "1 room", "2 rooms": every count composed into tool text goes through this. */
+export function count(n: number, singular: string, plural = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : plural}`;
 }
 
 export function truncate(text: string, max: number): string {

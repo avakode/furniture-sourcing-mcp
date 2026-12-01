@@ -169,6 +169,15 @@ describe("shortlist_for_brief", () => {
     expect(res.isError).toBe(true);
     expect(res.text).toContain("not metres");
   });
+  it("reads room_size in metres or feet when room_size.unit says so", async () => {
+    const { ctx } = makeCtx();
+    const metres = await run(shortlistForBrief, { room: "living_room", room_size: { length: 5.2, width: 4, unit: "m" }, budget: 20000 }, ctx);
+    const cm = await run(shortlistForBrief, { room: "living_room", room_size: { length: 520, width: 400 }, budget: { total: 20000 } }, ctx);
+    expect(metres.isError).toBeFalsy();
+    expect(metres.structured.slots).toEqual(cm.structured.slots);
+    const feet = await run(shortlistForBrief, { room: "living_room", room_size: { length: 17, width: 13, unit: "ft" } }, ctx);
+    expect(feet.isError).toBeFalsy();
+  });
   it("size rules and style scoring", () => {
     expect(sizeCaps("dining_table", { long: 500, short: 380 }).limits).toEqual({ max_width_cm: 320, max_depth_cm: 200 });
     const style = styleProfile("warm mid-century");
@@ -434,5 +443,49 @@ describe("catalog errors as next steps", () => {
     const missing = errorText(new CatalogError(404, "not_found", "No piece with id 'pc_x'.", "Find ids with GET /v1/pieces."));
     expect(missing).toBe("No piece with id 'pc_x'.");
     expect(errorText(new CatalogError(409, "conflict", "Taken.", "Change that item's quantity instead."))).toContain("Next: Change that item's quantity instead.");
+  });
+});
+
+describe("schema validation errors", () => {
+  it("get a next step naming the failing paths", async () => {
+    const { withSchemaHint } = await import("../src/mcp/server");
+    const msg = "Input validation error: Invalid arguments for tool get_cost_summary: budget: Invalid input: expected number, received string, items.0.piece_id: Too small";
+    expect(withSchemaHint(msg)).toContain("Next: check budget, items.0.piece_id against the tool's input schema");
+    expect(withSchemaHint("Tool x disabled")).toBe("Tool x disabled");
+  });
+});
+
+describe("manual-testing ergonomics", () => {
+  it("budgets take a number or the object form", async () => {
+    const { ctx } = makeCtx();
+    const saved = await run(saveToProject, { project: "Budget test", create_if_missing: true, budget: 9000, items: [{ piece_id: "pc_sb000001" }] }, ctx);
+    expect(saved.structured.project.budget_usd).toBe(9000);
+    const edited = await run(editProject, { project: "Budget test", operations: [{ op: "set_budget", budget: { total: 8000, currency: "USD" } }] }, ctx);
+    expect(edited.structured.project.budget_usd).toBe(8000);
+    const asNumber = await run(getCostSummary, { project: "Budget test", currency: "EUR", budget: 5000 }, ctx);
+    const asObject = await run(getCostSummary, { project: "Budget test", currency: "EUR", budget: { total: 5000, currency: "EUR" } }, ctx);
+    expect(asObject.structured.budget).toBe(asNumber.structured.budget);
+    const fit = await run(comparePieces, { piece_ids: ["pc_sb000001", "pc_sb000004"], fit: { budget: { total: 3500 } } }, ctx);
+    expect(fit.isError).toBeFalsy();
+  });
+  it("reports every unknown field in one error, with vocabularies only for those fields", async () => {
+    const { ctx } = makeCtx();
+    const res = await run(searchPieces, { category: ["sidebord"], materials: ["walnutt"], period: ["Art Deco"] }, ctx);
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain('Unknown category: "sidebord" (closest: sideboard');
+    expect(res.text).toContain('Unknown materials: "walnutt" (closest: walnut');
+    expect(res.text).toContain("Valid category:");
+    expect(res.text).toContain("Valid materials:");
+    expect(res.text).not.toContain("Valid period:");
+    for (const m of ["walnut wood", "solid oak", "brass metal", "solid-oak", "oak (solid)"]) expect(normalizeMaterial(m)).not.toBeNull();
+  });
+  it("uses singular forms for counts of one", async () => {
+    const { ctx } = makeCtx();
+    await run(saveToProject, { project: "Hale residence", items: [{ piece_id: "pc_sb000001", room: "Living room" }] }, ctx);
+    const list = await run(listProjects, {}, ctx);
+    expect(list.text).toContain("1 item in 1 room");
+    const one = await run(searchPieces, { query: "tambour" }, ctx);
+    expect(one.text).toContain("1 of 1 match for");
+    expect(one.text).not.toMatch(/\b1 (items|rooms|matches|projects)\b/);
   });
 });

@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { CATEGORIES, MATERIALS, type Category, type Material, type Piece } from "../contract";
-import { cardText, formatMoney, fromCm, pieceCardSchema, toCard, toCm, toUsd, userMoney, type Rates } from "./format";
-import { currencySchema, locationSchema, unitSchema } from "./schemas";
+import { cardText, count, formatMoney, fromCm, pieceCardSchema, toCard, toCm, toUsd, userMoney, type Rates } from "./format";
+import { budgetSchema, currencySchema, locationSchema, readBudget, unitSchema } from "./schemas";
 import { toQuery, type Constraints } from "./search";
 import { defineTool, ToolError, type ToolContext } from "./types";
 import { closest, normalizeCategory, normalizeList, normalizeMaterial, styleProfile, type StyleProfile } from "./vocab";
@@ -140,16 +140,23 @@ const outputSchema = z.object({
   })),
 });
 
+const ROOM_UNIT_CM = { cm: 1, in: 2.54, m: 100, ft: 30.48 } as const;
+
 const inputSchema = z.object({
   room: z.enum(ROOMS).describe("Room type; picks the template of slots and budget weights"),
   brief: z.string().max(2000).optional().describe("Free text: who the client is, the mood, what they asked for. Style words and materials in it are used."),
   style: z.string().max(200).optional().describe('Period or style words, e.g. "warm mid-century, a little sculptural"'),
   room_size: z
-    .object({ length: z.number().positive(), width: z.number().positive(), ceiling_height: z.number().positive().optional() })
+    .object({
+      length: z.number().positive(),
+      width: z.number().positive(),
+      ceiling_height: z.number().positive().optional(),
+      unit: z.enum(["cm", "in", "m", "ft"]).optional().describe('Unit of these room lengths only, e.g. "m" for 5.2 × 3.8. Default: `unit`.'),
+    })
     .optional()
-    .describe("Room floor size in `unit`; used to cap piece sizes"),
+    .describe("Room floor size; used to cap piece sizes"),
   unit: unitSchema,
-  budget: z.object({ total: z.number().positive(), currency: currencySchema }).optional().describe("Total budget for everything on the list"),
+  budget: budgetSchema("Total budget for everything on the list").optional(),
   needs: z
     .array(z.object({
       category: z.string().describe("Category from the catalog vocabulary"),
@@ -177,7 +184,7 @@ export const shortlistForBrief = defineTool({
     "Turn a client brief for one room into a per-item shortlist: picks the slots for the room type (or uses `needs`), splits the budget across slots, caps sizes from the room dimensions, maps style words to periods and materials, and returns the best options per slot plus a first-pick plan with a running total.",
     "Use it to start furnishing a room. For one specific piece with exact constraints, use search_pieces. Every rule applied is listed in `assumptions`, so you can explain or override it (pass `needs` or `max_width`).",
     "Works without a budget or a room size; it then says which assumptions it made. Slots with no candidates go to `unmet` with the nearest alternative.",
-    'Example: { "room": "living_room", "style": "warm mid-century", "room_size": { "length": 520, "width": 400 }, "unit": "cm", "budget": { "total": 15000 } }',
+    'Example: { "room": "living_room", "style": "warm mid-century", "room_size": { "length": 5.2, "width": 4, "unit": "m" }, "budget": 15000 }',
   ].join("\n"),
   inputSchema,
   outputSchema,
@@ -221,17 +228,20 @@ export const shortlistForBrief = defineTool({
       assumptions.push(`Template for ${input.room.replace("_", " ")}: ${slots.map((s) => `${s.category}${s.quantity > 1 ? ` ×${s.quantity}` : ""}`).join(", ")}.`);
     }
 
-    const room: Room2D | null = input.room_size
+    const rs = input.room_size;
+    const roomUnit = rs?.unit ?? unit;
+    const roomCm = (v: number) => Math.round(v * ROOM_UNIT_CM[roomUnit] * 10) / 10;
+    const room: Room2D | null = rs
       ? {
-          long: toCm(Math.max(input.room_size.length, input.room_size.width), unit),
-          short: toCm(Math.min(input.room_size.length, input.room_size.width), unit),
-          ceiling: input.room_size.ceiling_height ? toCm(input.room_size.ceiling_height, unit) : undefined,
+          long: roomCm(Math.max(rs.length, rs.width)),
+          short: roomCm(Math.min(rs.length, rs.width)),
+          ceiling: rs.ceiling_height ? roomCm(rs.ceiling_height) : undefined,
         }
       : null;
-    if (room && room.long < 150) {
+    if (room && rs && room.long < 150) {
       throw new ToolError(
-        `room_size reads as ${fromCm(room.long, unit)} × ${fromCm(room.short, unit)} ${unit}, which is smaller than a closet. Lengths are in ${unit}, not metres or feet.`,
-        unit === "cm" ? "Pass room_size in centimetres (520 for 5.2 m) or set unit: \"in\"." : "Pass room_size in inches (144 for 12 ft).",
+        `room_size reads as ${Math.max(rs.length, rs.width)} × ${Math.min(rs.length, rs.width)} ${roomUnit}, which is smaller than a closet. Lengths are read in ${roomUnit}, not metres or feet, unless room_size.unit says so.`,
+        'Pass room_size.unit with the unit the room was given in, e.g. { "length": 5.2, "width": 3.8, "unit": "m" } or "ft".',
       );
     }
     if (!room) assumptions.push("No room size given, so sizes are not capped. Pass room_size for size limits.");
@@ -254,11 +264,12 @@ export const shortlistForBrief = defineTool({
     if (!slots.length) throw new ToolError("Every slot is covered by `keep`; nothing left to source.", "Pass needs with the pieces the client still wants.");
 
     // Budget
-    const currency = input.budget?.currency ?? ctx.user.currency;
-    const budgetUsd = input.budget ? toUsd(input.budget.total, currency, rates) : null;
+    const budget = input.budget === undefined ? null : readBudget(input.budget, ctx.user.currency);
+    const currency = budget?.currency ?? ctx.user.currency;
+    const budgetUsd = budget ? toUsd(budget.total, currency, rates) : null;
     const weightSum = slots.reduce((s, x) => s + x.weight, 0);
     if (budgetUsd) {
-      assumptions.push(`Budget ${formatMoney(input.budget!.total, currency)} split by category weight over the remaining slots; each option must fit its slot share per unit.`);
+      assumptions.push(`Budget ${formatMoney(budget!.total, currency)} split by category weight over the remaining slots; each option must fit its slot share per unit.`);
     } else {
       assumptions.push("No budget given; prices are not capped and options are ranked by style fit.");
     }
@@ -334,7 +345,7 @@ export const shortlistForBrief = defineTool({
     }
     if (budgetUsd) output.plan.remaining_usd = budgetUsd - output.plan.total_usd;
 
-    const lines: string[] = [`Shortlist for ${input.room.replace("_", " ")}: ${output.slots.length} slots, ${output.unmet.length} unmet.`];
+    const lines: string[] = [`Shortlist for ${input.room.replace("_", " ")}: ${count(output.slots.length, "slot")}, ${output.unmet.length} unmet.`];
     for (const s of output.slots) {
       const share = s.budget_share_usd ? ` · share ${userMoney(s.budget_share_usd, ctx.user, rates)}` : "";
       const lim = s.size_limits.max_width_cm ? ` · max W ${fromCm(s.size_limits.max_width_cm, unit)} ${unit}` : "";

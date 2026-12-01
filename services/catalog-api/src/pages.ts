@@ -27,7 +27,11 @@ function page(title: string, body: string): string {
 export const htmlResponse = (html: string, status = 200) =>
   new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
 
-const money = (p: RawPiece) => (p.price ? `${p.price.currency} ${p.price.amount.toLocaleString("en-US")} (about USD ${p.price_usd?.toLocaleString("en-US")})` : "Price on request");
+function money(p: RawPiece): string {
+  if (!p.price) return "Price on request";
+  const listing = `${p.price.currency} ${p.price.amount.toLocaleString("en-US")}`;
+  return p.price.currency === "USD" || p.price_usd === null ? listing : `${listing} (about USD ${p.price_usd.toLocaleString("en-US")})`;
+}
 const cm = (v: number) => `${v} cm`;
 
 export function pieceListing(p: RawPiece, base: string): string {

@@ -20,6 +20,14 @@ Pass piece ids exactly as returned. When a tool returns an error, it says what t
 
 export type WidgetHtml = Record<WidgetName, string>;
 
+/** Appends a next step to the SDK's own argument-validation error, which otherwise reaches the model bare. */
+export function withSchemaHint(message: string): string {
+  if (!message.startsWith("Input validation error:")) return message;
+  const detail = message.replace(/^Input validation error: Invalid arguments for tool [^:]+: /, "");
+  const paths = [...new Set(detail.split(", ").map((part) => /^([\w.]+): /.exec(part)?.[1]).filter((p): p is string => !!p))].slice(0, 3);
+  return `${message}\nNext: check ${paths.length ? paths.join(", ") : "the arguments"} against the tool's input schema and call again.`;
+}
+
 function toCallResult(result: Awaited<ReturnType<typeof runTool>>) {
   if (result.isError) return { isError: true, content: [{ type: "text" as const, text: result.text }] };
   return { content: [{ type: "text" as const, text: result.text }], structuredContent: result.structured as Record<string, unknown> };
@@ -27,6 +35,11 @@ function toCallResult(result: Awaited<ReturnType<typeof runTool>>) {
 
 export function createMcpServer(ctx: ToolContext, widgets: WidgetHtml, catalogOrigin: string): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION, title: "Furniture Sourcing (demo)" }, { instructions: INSTRUCTIONS });
+  // The SDK validates arguments before our handler runs and has no hook for that error; its private
+  // createToolError is wrapped instead (SDK version is pinned, and the e2e checks the hint).
+  const sdk = server as unknown as { createToolError(message: string): unknown };
+  const createToolError = sdk.createToolError.bind(server);
+  sdk.createToolError = (message: string) => createToolError(withSchemaHint(message));
 
   for (const def of TOOLS as ToolDefinition[]) {
     const config = {
