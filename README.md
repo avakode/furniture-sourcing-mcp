@@ -16,7 +16,7 @@ fictional. Nothing here is for sale.
 ## Try it
 
 **Claude** (web or desktop): Plugins → Connectors → Add custom connector (Settings → Connectors opens the
-same page), paste the MCP server URL, then sign in on the page that opens. **ChatGPT**: turn on developer mode and create a connector with the same URL. **MCP Inspector**: `npx @modelcontextprotocol/inspector`, add the URL as a Streamable HTTP
+same page), paste the MCP server URL, then sign in on the page that opens. **ChatGPT**: Plugins → Add → Add custom MCP server, enter the same URL with OAuth, then Connect and sign in (the path on 1 December 2026). **MCP Inspector**: `npx @modelcontextprotocol/inspector`, add the URL as a Streamable HTTP
 server; its Apps tab renders the widgets.
 
 Sign-in asks for a role and a display name, no password. Every sign-in gets its own private sandbox
@@ -44,6 +44,17 @@ The live server added as a custom connector on claude.ai. The walnut sideboard r
 "Show me the Hale residence project": the project board, and Claude's reading of it:
 
 ![Claude chat with the project board](docs/screenshots/claude-project-board.jpg)
+
+### In ChatGPT
+
+The same server added as a custom MCP server on chatgpt.com. The walnut sideboard request: one
+`search_pieces` call, the carousel inline in the chat, and a short answer under it:
+
+![ChatGPT chat with the search carousel](docs/screenshots/chatgpt-search.jpg)
+
+"Show me the Hale residence project":
+
+![ChatGPT chat with the project board](docs/screenshots/chatgpt-project-board.jpg)
 
 ### In the MCP Inspector
 
@@ -93,7 +104,39 @@ It also showed four things to fix, all fixed the same day:
   the buttons of every other card down. The panel now floats over the bottom of its own card.
 - **Small things.** A heading that read "8 Of 8", and a compare bar that was visible with nothing ticked.
 
-Not checked yet: ChatGPT.
+## What testing in ChatGPT changed
+
+The same day the server went into ChatGPT as a custom MCP server. ChatGPT registered through its client ID
+metadata document and asked for the three scopes with PKCE; after the consent page both widgets rendered
+inline in the chat. Compare, Save to project and the board's quantity buttons reached the server through the
+host with the plugin's default permission setting, and the widget's model-context update appeared as a
+context chip in the message box. The sideboard request was again a single `search_pieces` call.
+
+Three things to fix, all fixed the same day:
+
+- **The frame was cut short.** The carousel lost its bottom 38 px and the board 24 px: cards without their
+  lower edge and a second scrollbar inside the widget. Logging the frame height from the page showed the
+  right number first (495 px, what the MCP Apps SDK reports from the `html` element) and a smaller one about
+  two seconds later (457 px). The smaller one matched the height of the widget's root element: the document
+  minus the padding I had put on `body` and a margin that collapsed out of the root. Outer padding now sits on
+  the root element, which keeps its children's margins inside, so every way of measuring the widget gives the
+  same height. Claude showed the widgets in full before and after.
+- **ChatGPT repeated the widget in its own way.** Under the carousel: a table of all eight pieces and a bar
+  chart of prices. Under the board: tables of every item. The note at the end of the tool text, which was
+  enough for Claude, did not change that. What did: one line about display in the server instructions (inside
+  the first 512 characters, where OpenAI's guide says the key points belong) and `openai/widgetDescription`
+  on each widget resource, the text ChatGPT hands the model when the widget loads. Now it names three pieces
+  with reasons under the carousel. For the board the first wording still produced a summary card with the
+  same totals as the board's header; the second says where the budget stands and what to check next, in two
+  short paragraphs.
+- **Widget addresses now carry a hash of the build.** OpenAI's guide asks for a new resource identifier
+  whenever a widget's HTML, JavaScript or CSS changes, because a host may keep a copy. The address is
+  `ui://furniture/shortlist-<hash>.html` and changes with every build of the widget. Addresses from earlier
+  builds still return the current widget, so a host that listed the tools before a deploy does not get an
+  error.
+
+One thing to know when testing: after a change on the server, ChatGPT keeps the tool list it loaded when the
+plugin was created until "Refresh tools" is pressed in the plugin's settings.
 
 ## How it is put together
 
@@ -171,6 +214,9 @@ Two MCP Apps views render in hosts that support them:
   controls.
 
 Hosts without MCP Apps get the same information as text and structured content.
+
+Each widget's address carries a hash of its build, and all outer spacing sits inside the widget's root
+element; both come from testing in ChatGPT, described above.
 
 Both widgets call tools through the host: saving, comparing and changing quantities go through
 `save_to_project`, `compare_pieces` and `edit_project`, so the assistant and the widget see the same

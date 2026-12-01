@@ -13,7 +13,7 @@ type Detail = {
 };
 
 injectStyles(`
-body { margin: 0; padding: 12px 16px; }
+main { padding: 12px 16px; }
 header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
 header h1 { font-size: 19px; margin: 0; }
 .budget { margin: 4px 0 14px; }

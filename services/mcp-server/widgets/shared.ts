@@ -2,10 +2,19 @@
 import { App, applyDocumentTheme, applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { TOKENS_CSS } from "../src/ui/styles";
 
-/** Host variables win when the host provides them; our tokens are the fallback. */
+/**
+ * Host variables win when the host provides them; our tokens are the fallback.
+ *
+ * Hosts do not size the frame the same way. The MCP Apps SDK reports the height of the html element. In
+ * ChatGPT the frame ended up as tall as the root element, and the spacing that sat outside it was cut off.
+ * So body has no spacing of its own, each widget puts its outer padding on main, and main keeps its
+ * children's margins inside (flow-root): every way of measuring gives the same height.
+ */
 const BRIDGE_CSS = `
 /* Rules below set display on elements that are toggled with the hidden attribute; keep hidden winning. */
 [hidden] { display: none !important; }
+body { margin: 0; padding: 0; }
+main { display: flow-root; }
 body { background: var(--color-background-primary, var(--bg)); color: var(--color-text-primary, var(--ink));
   font-family: var(--font-sans, var(--font)); font-size: 14px; }
 .muted { color: var(--color-text-secondary, var(--muted)); }

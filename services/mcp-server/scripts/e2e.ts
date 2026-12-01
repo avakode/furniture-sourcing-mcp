@@ -170,6 +170,7 @@ async function main() {
     const r = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } });
     await rpc("notifications/initialized", {}, true);
     assert(r.instructions?.includes("fictional"), "instructions missing");
+    assert(r.instructions.slice(0, 512).includes("do not repeat its contents"), "display rule is not in the first 512 characters");
     return `${r.serverInfo.name} ${r.serverInfo.version}, protocol ${r.protocolVersion}`;
   });
   await step("tools/list", async () => {
@@ -177,8 +178,11 @@ async function main() {
     const names = r.tools.map((t: { name: string }) => t.name);
     assert(names.length === 9, `got ${names.join(", ")}`);
     const search = r.tools.find((t: { name: string }) => t.name === "search_pieces");
-    assert(search._meta?.ui?.resourceUri, "search_pieces has no widget");
     assert(search.outputSchema, "no outputSchema");
+    const board = r.tools.find((t: { name: string }) => t.name === "get_project");
+    ctxState.widgetUris = [search._meta?.ui?.resourceUri, board._meta?.ui?.resourceUri];
+    assert(/^ui:\/\/furniture\/shortlist-[a-z0-9]+\.html$/.test(ctxState.widgetUris[0]), `search_pieces widget address ${ctxState.widgetUris[0]}`);
+    assert(/^ui:\/\/furniture\/project-board-[a-z0-9]+\.html$/.test(ctxState.widgetUris[1]), `get_project widget address ${ctxState.widgetUris[1]}`);
     return names.join(", ").slice(0, 90);
   });
 
@@ -230,15 +234,25 @@ async function main() {
     assert(result.isError && text.includes("Next: check budget"), `got ${text.slice(0, 200)}`);
     return text.split("\n").pop()!.slice(0, 90);
   });
-  for (const uri of ["ui://furniture/shortlist.html", "ui://furniture/project-board.html"]) {
+  // The two addresses the tools point at now, then the two from before the addresses carried a hash.
+  const earlier = ["ui://furniture/shortlist.html", "ui://furniture/project-board.html"];
+  for (const uri of [...(ctxState.widgetUris as string[]), ...earlier]) {
     await step(`resources/read ${uri.split("/").pop()}`, async () => {
       const r = await rpc("resources/read", { uri });
       const c = r.contents[0];
+      assert(c.uri === uri, `asked for ${uri}, got ${c.uri}`);
       assert(c.mimeType === "text/html;profile=mcp-app", `mimeType ${c.mimeType}`);
       assert(c.text.length > 2000, "widget HTML looks empty; run npm run build:widgets");
+      assert(String(c._meta?.["openai/widgetDescription"]).startsWith("The user already sees"), "no model note for the widget");
       return `${Math.round(c.text.length / 1024)} KiB, csp ${JSON.stringify(c._meta?.ui?.csp?.resourceDomains)}`;
     });
   }
+  await step("resources/list has the two widgets once", async () => {
+    const r = await rpc("resources/list");
+    const uris = r.resources.map((x: { uri: string }) => x.uri).sort();
+    assert(JSON.stringify(uris) === JSON.stringify([...ctxState.widgetUris].sort()), `got ${uris.join(", ")}`);
+    return uris.map((u: string) => u.split("/").pop()).join(", ");
+  });
   await step("refresh token exchange", async () => {
     const next = await token({ grant_type: "refresh_token", refresh_token: ctxState.tokens.refresh_token, client_id: ctxState.client.client_id, resource: MCP_URL });
     assert(next.access_token && next.access_token !== ctxState.tokens.access_token, "no new access token");

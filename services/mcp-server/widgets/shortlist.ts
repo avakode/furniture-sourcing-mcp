@@ -10,7 +10,7 @@ type Group = { label: string; note?: string; cards: Card[] };
 type Project = { id: string; name: string };
 
 injectStyles(`
-body { margin: 0; padding: 12px 0 8px; }
+main { padding: 12px 0 8px; }
 .group { margin-bottom: 18px; }
 .group h2 { font-size: 15px; margin: 0 16px 8px; font-family: var(--font); font-weight: 600; }
 .group h2 small { font-weight: 400; margin-left: 6px; }
