@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "npm run build:widgets && wrangler dev --port 8788",
     "build:widgets": "node scripts/build-widgets.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p widgets",
     "test": "vitest run",
     "e2e": "tsx scripts/e2e.ts"
   },
