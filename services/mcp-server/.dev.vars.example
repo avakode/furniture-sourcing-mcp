@@ -1,2 +1,6 @@
 # Shared secret sent to the catalog API as X-Internal-Key. Must match the catalog API's INTERNAL_KEY.
 INTERNAL_KEY=dev-internal-key-change-me
+# Local URLs; they override the production values in wrangler.jsonc under `wrangler dev`.
+PUBLIC_URL=http://localhost:8788
+MCP_RESOURCE=http://localhost:8788/mcp
+CATALOG_PUBLIC_URL=http://localhost:8787

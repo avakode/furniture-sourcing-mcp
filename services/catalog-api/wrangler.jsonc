@@ -13,7 +13,7 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserAccount", "SignupCounter"] }],
   // INTERNAL_KEY is a secret: `wrangler secret put INTERNAL_KEY`, or .dev.vars locally.
-  // PUBLIC_BASE_URL (optional) fixes the origin used in piece, image and listing URLs;
-  // without it the origin of the incoming request is used.
-  "vars": {}
+  // PUBLIC_BASE_URL fixes the origin used in piece, image and listing URLs; without it the origin
+  // of the incoming request is used. Local development overrides it from .dev.vars.
+  "vars": { "PUBLIC_BASE_URL": "https://furniture-catalog-api.avakode-dev.workers.dev" }
 }

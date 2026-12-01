@@ -8,8 +8,7 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "observability": { "enabled": true },
   "kv_namespaces": [
-    // Placeholder: replace with the id printed by `wrangler kv namespace create OAUTH_KV` at deploy.
-    { "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }
+    { "binding": "OAUTH_KV", "id": "a1343b73e88c4dc5a93ad37b24315b10" }
   ],
   "services": [{ "binding": "CATALOG", "service": "furniture-catalog-api" }],
   // Sign-in limits (src/auth/ratelimit.ts). namespace_id is any integer string unique within the account.
@@ -20,11 +19,12 @@
     { "name": "RL_APPROVE_IP", "namespace_id": "1004", "simple": { "limit": 5, "period": 60 } },
     { "name": "RL_APPROVE_GLOBAL", "namespace_id": "1005", "simple": { "limit": 30, "period": 60 } }
   ],
+  // Production values. Local development overrides them from .dev.vars (see .dev.vars.example).
   "vars": {
-    "PUBLIC_URL": "http://localhost:8788",
-    "MCP_RESOURCE": "http://localhost:8788/mcp",
-    "CATALOG_PUBLIC_URL": "http://localhost:8787",
-    "REPO_URL": "https://github.com/your-org/furniture-sourcing-mcp"
+    "PUBLIC_URL": "https://furniture-mcp.avakode-dev.workers.dev",
+    "MCP_RESOURCE": "https://furniture-mcp.avakode-dev.workers.dev/mcp",
+    "CATALOG_PUBLIC_URL": "https://furniture-catalog-api.avakode-dev.workers.dev",
+    "REPO_URL": "https://github.com/avakode/furniture-sourcing-mcp"
   },
   // The built widgets are imported as text modules.
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
