@@ -1,0 +1,3 @@
+# Copy to .dev.vars (gitignored) for local development.
+# Shared secret between the MCP server and this API. Use any long random string.
+INTERNAL_KEY=replace-with-a-long-random-string
