@@ -47,8 +47,8 @@ async function authorize(scope: string, action: "approve" | "cancel") {
     code_challenge: challenge, code_challenge_method: "S256", resource: MCP_URL,
   }).toString();
   const page = await fetch(url, { redirect: "manual" });
-  assert(page.status === 200, `GET /authorize answered ${page.status}: ${(await page.text()).slice(0, 200)}`);
   const html = await page.text();
+  assert(page.status === 200, `GET /authorize answered ${page.status}: ${html.slice(0, 200)}`);
   assert(page.headers.get("content-security-policy")?.includes("frame-ancestors 'none'"), "consent page lacks frame-ancestors 'none'");
   const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
   assert(handle, "consent form has no handle");
@@ -59,7 +59,7 @@ async function authorize(scope: string, action: "approve" | "cancel") {
     headers: { "content-type": "application/x-www-form-urlencoded", cookie: cookiesFrom(page), origin: BASE },
     body: form,
   });
-  assert(post.status === 302, `POST /authorize answered ${post.status}: ${(await post.text()).slice(0, 300)}`);
+  if (post.status !== 302) throw new Error(`POST /authorize answered ${post.status}: ${(await post.text()).slice(0, 300)}`);
   const location = new URL(post.headers.get("location")!);
   assert(location.searchParams.get("state") === state, "state was not returned");
   return { location, verifier };

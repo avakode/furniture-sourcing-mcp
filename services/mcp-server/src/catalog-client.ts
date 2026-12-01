@@ -15,7 +15,8 @@ import {
   type Problem,
   type ProblemCode,
   type Project,
-  type ProjectItem,
+  type UpdateItemResponse,
+  type DeleteItemResponse,
   type ProjectListResponse,
   type ProjectSummary,
   type Sort,
@@ -70,8 +71,8 @@ export interface CatalogApi {
   getProject(id: string): Promise<Project>;
   updateProject(id: string, body: UpdateProjectBody): Promise<ProjectSummary>;
   addItem(projectId: string, body: AddItemBody, idempotencyKey?: string): Promise<AddItemResponse>;
-  updateItem(projectId: string, itemId: string, body: UpdateItemBody): Promise<ProjectItem>;
-  removeItem(projectId: string, itemId: string): Promise<void>;
+  updateItem(projectId: string, itemId: string, body: UpdateItemBody): Promise<UpdateItemResponse>;
+  removeItem(projectId: string, itemId: string): Promise<DeleteItemResponse>;
 }
 
 type Fetcher = { fetch(input: Request | string, init?: RequestInit): Promise<Response> };
@@ -161,12 +162,12 @@ export class HttpCatalogClient implements CatalogApi {
     return this.request<AddItemResponse>("POST", `/v1/projects/${encodeURIComponent(projectId)}/items`, body, idempotencyKey);
   }
   updateItem(projectId: string, itemId: string, body: UpdateItemBody) {
-    return this.request<ProjectItem>(
+    return this.request<UpdateItemResponse>(
       "PATCH", `/v1/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}`, body,
     );
   }
   removeItem(projectId: string, itemId: string) {
-    return this.request<void>("DELETE", `/v1/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}`);
+    return this.request<DeleteItemResponse>("DELETE", `/v1/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}`);
   }
 
   /** Internal sign-up call, used by the consent page only. */

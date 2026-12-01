@@ -190,13 +190,14 @@ export class FakeCatalog implements CatalogApi {
     if (body.quantity) item.quantity = body.quantity;
     if (body.note !== undefined) item.note = body.note;
     this.recompute(p);
-    return item;
+    return { item, project: this.summary(p) };
   }
   async removeItem(projectId: string, itemId: string) {
     this.calls.push("removeItem");
     const p = this.project(projectId);
     p.items = p.items.filter((i) => i.id !== itemId);
     this.recompute(p);
+    return { removed_item_id: itemId, project: this.summary(p) };
   }
 }
 
