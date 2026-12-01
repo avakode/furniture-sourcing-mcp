@@ -621,7 +621,7 @@ ${t(xr + 36, (yTop + yBot) / 2 + 80, hLabel, "middle", true)}`;
 function caption(p: RawPiece): string {
   return `<text x="48" y="${VH - 44}" font-family="ui-sans-serif,system-ui,Helvetica,Arial,sans-serif" font-size="24" fill="#4a443b" opacity=".75">${esc(labelOf(p.materials[0] ?? ""))}${p.finish ? " · " + esc(p.finish) : ""}</text>`;
 }
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 // ── Detail close-up ───────────────────────────────────────────────────────────
 

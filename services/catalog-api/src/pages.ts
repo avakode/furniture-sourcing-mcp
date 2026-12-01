@@ -2,7 +2,7 @@ import { PIECES, imageUrl, rawMaker, rawSeller, toPiece, type RawPiece, type Raw
 import { IMAGE_VIEWS } from "./contract";
 import { COUNTRY_NAMES, labelOf } from "./vocab";
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 const STYLE = `
 :root{color-scheme:light dark;--bg:#f6f3ee;--fg:#27231e;--mute:#7a7266;--card:#fff;--line:#e3ddd2}
@@ -42,7 +42,7 @@ export function pieceListing(p: RawPiece, base: string): string {
 <h1>${esc(p.title)}</h1>
 <p><span class="pill">${esc(piece.period)}</span><span class="pill">${esc(stock)}</span><span class="pill">${esc(labelOf(piece.condition))}</span></p>
 <p>${esc(p.description)}</p>
-<div class="grid">${IMAGE_VIEWS.map((v) => `<a href="${imageUrl(base, p.id, v)}"><img loading="lazy" src="${imageUrl(base, p.id, v)}" alt="${esc(p.title)}, ${v} view" width="1200" height="900"></a>`).join("")}</div>
+<div class="grid">${IMAGE_VIEWS.map((v) => `<a href="${esc(imageUrl(base, p.id, v))}"><img loading="lazy" src="${esc(imageUrl(base, p.id, v))}" alt="${esc(p.title)}, ${v} view" width="1200" height="900"></a>`).join("")}</div>
 <h2>Details</h2>
 <dl>
 <dt>Price</dt><dd>${esc(money(p))}</dd>
@@ -65,7 +65,7 @@ export function sellerPage(s: RawSeller): string {
 <p class="mute">${esc(s.city)}, ${esc(COUNTRY_NAMES[s.country] ?? s.country)}${s.founded ? ` · since ${s.founded}` : ""}</p>
 <p>${esc(s.about)}</p>
 <h2>${items.length} listings</h2>
-<table>${items.map((p) => `<tr><td><a href="/pieces/${p.id}">${esc(p.title)}</a></td><td>${esc(labelOf(p.category))}</td><td>${esc(money(p))}</td></tr>`).join("")}</table>
+<table>${items.map((p) => `<tr><td><a href="/pieces/${esc(p.id)}">${esc(p.title)}</a></td><td>${esc(labelOf(p.category))}</td><td>${esc(money(p))}</td></tr>`).join("")}</table>
 <p class="mute">Fictional seller from a demo catalog.</p>`);
 }
 

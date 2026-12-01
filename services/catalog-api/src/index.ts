@@ -73,7 +73,7 @@ app.get("/images/:piece_id/:file", (c) => {
   if (!p) throw notFound(`No piece with id '${c.req.param("piece_id")}'.`);
   if (!view || !IMAGE_VIEWS.includes(view)) throw notFound(`No view '${c.req.param("file")}'.`, `Views: ${IMAGE_VIEWS.map((v) => v + ".svg").join(", ")}.`);
   return new Response(renderImage(p, view), {
-    headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=31536000, immutable", "access-control-allow-origin": "*" },
+    headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=31536000, immutable", "access-control-allow-origin": "*", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", "x-content-type-options": "nosniff" },
   });
 });
 
