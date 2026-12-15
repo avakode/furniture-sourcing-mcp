@@ -11,7 +11,7 @@
     "e2e": "tsx scripts/e2e.ts"
   },
   "dependencies": {
-    "@cloudflare/workers-oauth-provider": "1.4.0",
+    "@cloudflare/workers-oauth-provider": "1.4.2",
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/server": "2.4.0",
     "agents": "0.34.1",
